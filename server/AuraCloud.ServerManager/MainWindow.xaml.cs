@@ -20,6 +20,8 @@ public partial class MainWindow : Window
     private UiPrefs _prefs;
     private bool _init = true;
     private string _lastVersion = "1.0.0";
+    private string _currentRelPath = "/";
+    private List<ServerUserItem> _lastUsers = new();
 
     public MainWindow(ServerMonitorService monitor, Action<bool, string> trayUpdater)
     {
@@ -60,9 +62,14 @@ public partial class MainWindow : Window
     {
         if (PanelOverview is null) return;
         PanelOverview.Visibility = NavOverviewBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        PanelConnections.Visibility = NavConnsBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PanelFiles.Visibility = NavFilesBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PanelShares.Visibility = NavSharesBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PanelUsers.Visibility = NavUsersBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PanelConnections.Visibility = NavConnsBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PanelLogs.Visibility = NavLogsBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+
+        if (NavFilesBtn.IsChecked == true)
+            RefreshFiles();
     }
 
     private async void OnManualRefreshClick(object sender, RoutedEventArgs e) => await RefreshAsync();
@@ -110,6 +117,9 @@ public partial class MainWindow : Window
             EndpointSftpText.Text = string.IsNullOrWhiteSpace(_monitor.Config.PublicSftpHost)
                 ? $"0.0.0.0:{_monitor.Config.PublicSftpPort}"
                 : $"{_monitor.Config.PublicSftpHost}:{_monitor.Config.PublicSftpPort}";
+            EndpointLanText.Text = string.IsNullOrWhiteSpace(snap.LanHost)
+                ? "не определён"
+                : $"http://{snap.LanHost}:{new Uri(_monitor.Config.ListenUrl).Port}  |  SFTP {snap.LanHost}:{_monitor.Config.PublicSftpPort}";
 
             ConnsHeader.Text = $"Активные подключения ({snap.Connections.Count})";
             ConnectionsList.ItemsSource = snap.Connections;
@@ -119,7 +129,26 @@ public partial class MainWindow : Window
             BansList.ItemsSource = snap.DefenderBans;
             NoBansText.Visibility = snap.DefenderBans.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
+            _lastUsers = snap.Users;
             UsersList.ItemsSource = snap.Users;
+            NoUsersText.Visibility = snap.Users.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            // Keep ShareUserCombo populated cleanly without resetting user selection
+            var prevUser = ShareUserCombo.SelectedItem as string;
+            var userNames = snap.Users.Select(u => u.Username).ToList();
+            if (!userNames.SequenceEqual(ShareUserCombo.Items.OfType<string>()))
+            {
+                ShareUserCombo.ItemsSource = userNames;
+                if (!string.IsNullOrEmpty(prevUser) && userNames.Contains(prevUser))
+                    ShareUserCombo.SelectedItem = prevUser;
+                else if (userNames.Count > 0)
+                    ShareUserCombo.SelectedIndex = 0;
+            }
+
+            SharesHeader.Text = $"Активные ссылки ({snap.Shares.Count})";
+            SharesList.ItemsSource = snap.Shares;
+            NoSharesText.Visibility = snap.Shares.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
             ServerUpdateVerText.Text = $"Версия сервера: v{_lastVersion}";
 
             if (!string.IsNullOrEmpty(snap.LogTail) && LogBox.Text != snap.LogTail)
@@ -191,6 +220,207 @@ public partial class MainWindow : Window
         {
             WarningBanner.Visibility = Visibility.Visible;
             WarningBannerText.Text = ex.Message;
+        }
+    }
+
+    private void OnQuickConnectClick(object sender, RoutedEventArgs e)
+    {
+        var uname = _lastUsers.FirstOrDefault(u => u.IsPortalAdmin)?.Username
+            ?? _lastUsers.FirstOrDefault()?.Username
+            ?? "codece";
+        ShowConnectDeviceWindow(uname);
+    }
+
+    private void OnConnectUserDeviceClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button { Tag: ServerUserItem user })
+            ShowConnectDeviceWindow(user.Username);
+    }
+
+    private void ShowConnectDeviceWindow(string username)
+    {
+        var dlg = new ConnectDeviceWindow(_monitor, username) { Owner = this };
+        ThemeService.Apply(_prefs.Theme, dlg);
+        dlg.ShowDialog();
+    }
+
+    // --- Files ---
+    private void RefreshFiles()
+    {
+        FilesErrorBanner.Visibility = Visibility.Collapsed;
+        try
+        {
+            var (normRel, entries) = _monitor.ListStorageEntries(_currentRelPath);
+            _currentRelPath = normRel;
+            FilesPathSubtitle.Text = normRel == "/" ? $"{_monitor.Config.StorageRoot} (/)" : $"{_monitor.Config.StorageRoot} ({normRel})";
+            FilesList.ItemsSource = entries;
+            NoFilesText.Visibility = entries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        catch (Exception ex)
+        {
+            FilesErrorBanner.Visibility = Visibility.Visible;
+            FilesErrorText.Text = ex.Message;
+        }
+    }
+
+    private void OnFilesRefreshClick(object sender, RoutedEventArgs e) => RefreshFiles();
+
+    private void OnFilesUpClick(object sender, RoutedEventArgs e)
+    {
+        if (_currentRelPath == "/") return;
+        var trimmed = _currentRelPath.TrimEnd('/');
+        var idx = trimmed.LastIndexOf('/');
+        _currentRelPath = idx <= 0 ? "/" : trimmed[..idx];
+        RefreshFiles();
+    }
+
+    private void OnFilesNewFolderClick(object sender, RoutedEventArgs e)
+    {
+        NewFolderNameBox.Text = "";
+        NewFolderBar.Visibility = Visibility.Visible;
+        NewFolderNameBox.Focus();
+    }
+
+    private void OnCreateFolderCancelClick(object sender, RoutedEventArgs e) =>
+        NewFolderBar.Visibility = Visibility.Collapsed;
+
+    private void OnCreateFolderConfirmClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _monitor.CreateStorageFolder(_currentRelPath, NewFolderNameBox.Text);
+            NewFolderBar.Visibility = Visibility.Collapsed;
+            RefreshFiles();
+        }
+        catch (Exception ex)
+        {
+            FilesErrorBanner.Visibility = Visibility.Visible;
+            FilesErrorText.Text = ex.Message;
+        }
+    }
+
+    private void OnFilesUploadClick(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog { Multiselect = true, Title = "Выберите файлы для добавления в облако" };
+        if (dlg.ShowDialog(this) != true) return;
+        try
+        {
+            _monitor.CopyFilesToStorage(_currentRelPath, dlg.FileNames);
+            RefreshFiles();
+        }
+        catch (Exception ex)
+        {
+            FilesErrorBanner.Visibility = Visibility.Visible;
+            FilesErrorText.Text = ex.Message;
+        }
+    }
+
+    private void OnOpenCurrentFolderClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var path = _monitor.ResolveSafeStoragePath(_currentRelPath);
+            if (Directory.Exists(path))
+                Process.Start(new ProcessStartInfo { FileName = "explorer.exe", Arguments = path, UseShellExecute = true });
+        }
+        catch { }
+    }
+
+    private void OnFileOpenClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button { Tag: StorageEntryItem item } && item.IsDir)
+        {
+            _currentRelPath = item.VirtualPath;
+            RefreshFiles();
+        }
+    }
+
+    private void OnFileShareClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button { Tag: StorageEntryItem item }) return;
+        SharePathBox.Text = item.VirtualPath;
+        ShareNameBox.Text = item.Name;
+        SharesFeedbackText.Text = "";
+        NavSharesBtn.IsChecked = true;
+    }
+
+    private void OnFileDeleteClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button { Tag: StorageEntryItem item }) return;
+        var res = System.Windows.MessageBox.Show(
+            this,
+            $"Удалить «{item.Name}» с диска сервера?",
+            "Подтверждение удаления",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+        if (res != MessageBoxResult.Yes) return;
+
+        try
+        {
+            _monitor.DeleteStorageEntry(item.FullPath);
+            RefreshFiles();
+        }
+        catch (Exception ex)
+        {
+            FilesErrorBanner.Visibility = Visibility.Visible;
+            FilesErrorText.Text = ex.Message;
+        }
+    }
+
+    // --- Shares ---
+    private async void OnCreateShareClick(object sender, RoutedEventArgs e)
+    {
+        SharesFeedbackText.Text = "";
+        var uname = ShareUserCombo.SelectedItem as string;
+        if (string.IsNullOrWhiteSpace(uname))
+        {
+            SharesFeedbackText.Text = "Сначала дождитесь загрузки списка пользователей.";
+            return;
+        }
+
+        var hours = ShareExpiryCombo.SelectedItem is ComboBoxItem { Tag: string hs } && int.TryParse(hs, out var h) ? h : 0;
+        var allowWrite = ShareScopeCombo.SelectedItem is ComboBoxItem { Tag: string sc } && sc == "write";
+
+        try
+        {
+            await _monitor.CreateShareAsync(uname, ShareNameBox.Text, SharePathBox.Text, hours, allowWrite);
+            SharesFeedbackText.Text = "Общая ссылка создана.";
+            ShareNameBox.Text = "";
+            await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            SharesFeedbackText.Text = $"Ошибка: {ex.Message}";
+        }
+    }
+
+    private void OnCopyShareUrlClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button { Tag: ShareLinkItem item })
+        {
+            System.Windows.Clipboard.SetText(item.ShareUrl);
+            SharesFeedbackText.Text = $"Ссылка «{item.Name}» скопирована.";
+        }
+    }
+
+    private void OnOpenShareUrlClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button { Tag: ShareLinkItem item })
+            Process.Start(new ProcessStartInfo { FileName = item.ShareUrl, UseShellExecute = true });
+    }
+
+    private async void OnRevokeShareClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button { Tag: ShareLinkItem item }) return;
+        try
+        {
+            await _monitor.ExpireShareAsync(item);
+            SharesFeedbackText.Text = $"Ссылка «{item.Name}» отозвана.";
+            await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            SharesFeedbackText.Text = $"Ошибка: {ex.Message}";
         }
     }
 

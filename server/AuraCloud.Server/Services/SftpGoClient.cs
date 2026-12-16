@@ -93,6 +93,55 @@ public sealed class SftpGoClient
         return (false, await resp.Content.ReadAsStringAsync(ct));
     }
 
+    public async Task<(bool Ok, string? Error)> RenameUserPreservingPasswordAsync(
+        string oldUsername,
+        string newUsername,
+        CancellationToken ct)
+    {
+        var jwt = await GetAdminJwtAsync(ct);
+        using var dumpReq = new HttpRequestMessage(HttpMethod.Get, "/api/v2/dumpdata?output-data=1");
+        dumpReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        using var dumpResp = await _http.SendAsync(dumpReq, ct);
+        if (!dumpResp.IsSuccessStatusCode)
+            return (false, $"Не удалось выгрузить профиль пользователя ({(int)dumpResp.StatusCode}).");
+
+        using var dumpDoc = JsonDocument.Parse(await dumpResp.Content.ReadAsStringAsync(ct));
+        if (!dumpDoc.RootElement.TryGetProperty("users", out var usersArr) || usersArr.ValueKind != JsonValueKind.Array)
+            return (false, "В дампе SFTPGo отсутствует список пользователей.");
+
+        Dictionary<string, JsonElement>? target = null;
+        foreach (var item in usersArr.EnumerateArray())
+        {
+            if (item.TryGetProperty("username", out var un) &&
+                string.Equals(un.GetString(), oldUsername, StringComparison.OrdinalIgnoreCase))
+            {
+                target = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(item.GetRawText());
+                break;
+            }
+        }
+
+        if (target is null)
+            return (false, "Исходный пользователь не найден.");
+
+        target.Remove("id");
+        using var nameDoc = JsonDocument.Parse(JsonSerializer.Serialize(newUsername));
+        target["username"] = nameDoc.RootElement.Clone();
+
+        var loadPayload = JsonSerializer.Serialize(new { users = new[] { target } });
+        using var loadReq = new HttpRequestMessage(HttpMethod.Post, "/api/v2/loaddata?mode=1");
+        loadReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        loadReq.Content = new StringContent(loadPayload, Encoding.UTF8, "application/json");
+        using var loadResp = await _http.SendAsync(loadReq, ct);
+        if (!loadResp.IsSuccessStatusCode)
+            return (false, $"Не удалось создать пользователя «{newUsername}»: {await loadResp.Content.ReadAsStringAsync(ct)}");
+
+        var (delOk, delErr) = await DeleteUserAsync(oldUsername, ct);
+        if (!delOk)
+            return (false, $"Новый пользователь создан, но не удалось удалить старого: {delErr}");
+
+        return (true, null);
+    }
+
     public async Task<JsonElement> GetConnectionsAsync(CancellationToken ct)
     {
         var jwt = await GetAdminJwtAsync(ct);

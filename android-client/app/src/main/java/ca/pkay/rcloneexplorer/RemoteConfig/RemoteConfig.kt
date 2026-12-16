@@ -39,6 +39,7 @@ class RemoteConfig : AppCompatActivity(), ProviderSelectedListener {
                 val uri = android.net.Uri.parse(trimmed)
                 val out = HashMap<String, String>()
                 uri.getQueryParameter("sftp")?.let { out["sftp"] = it }
+                uri.getQueryParameter("lan")?.let { out["lan"] = it }
                 uri.getQueryParameter("port")?.let { out["port"] = it }
                 uri.getQueryParameter("webdav")?.let { out["webdav"] = it }
                 uri.getQueryParameter("user")?.let { out["user"] = it }
@@ -49,6 +50,7 @@ class RemoteConfig : AppCompatActivity(), ProviderSelectedListener {
                     val obj = org.json.JSONObject(trimmed)
                     val out = HashMap<String, String>()
                     if (obj.has("sftpHost")) out["sftp"] = obj.optString("sftpHost")
+                    if (obj.has("lanHost")) out["lan"] = obj.optString("lanHost")
                     if (obj.has("sftpPort")) out["port"] = obj.optInt("sftpPort", 2022).toString()
                     if (obj.has("webDavUrl")) out["webdav"] = obj.optString("webDavUrl")
                     if (obj.has("username")) out["user"] = obj.optString("username")

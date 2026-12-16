@@ -79,6 +79,8 @@ export interface DeviceProfileDto {
   webDavUrl: string;
   sftpHost: string;
   sftpPort: number;
+  lanHost?: string | null;
+  lanWebUrl?: string | null;
   username: string;
 }
 

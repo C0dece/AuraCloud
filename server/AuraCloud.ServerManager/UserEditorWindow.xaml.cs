@@ -23,7 +23,7 @@ public partial class UserEditorWindow : Window
             Title = $"Редактирование: {existing.Username}";
             TitleText.Text = $"Редактирование: {existing.Username}";
             UsernameBox.Text = existing.Username;
-            UsernameBox.IsEnabled = false;
+            UsernameBox.IsEnabled = true;
             PasswordLabel.Text = "Новый пароль (оставьте пустым, чтобы не менять)";
             HomeDirBox.Text = existing.HomeDir;
             QuotaBox.Text = existing.QuotaGb.ToString();
@@ -71,8 +71,10 @@ public partial class UserEditorWindow : Window
             }
             else
             {
+                var nextName = UsernameBox.Text.Trim();
                 await _monitor.UpdateUserAsync(
                     _existing.Username,
+                    string.Equals(nextName, _existing.Username, StringComparison.Ordinal) ? null : nextName,
                     _existing.Status,
                     PasswordBox.Password,
                     HomeDirBox.Text,

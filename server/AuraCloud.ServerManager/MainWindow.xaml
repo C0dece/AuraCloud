@@ -15,7 +15,7 @@
 
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="192" />
+            <ColumnDefinition Width="204" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
@@ -58,12 +58,18 @@
                     <RadioButton x:Name="NavOverviewBtn" Content="Обзор и службы" IsChecked="True" Checked="OnNavChanged"
                                  GroupName="ServerNav" Style="{StaticResource NavTabRadioStyle}"
                                  Tag="M3,12 H7 L10,4 L14,20 L17,12 H21" />
-                    <RadioButton x:Name="NavConnsBtn" Content="Подключения" Checked="OnNavChanged"
+                    <RadioButton x:Name="NavFilesBtn" Content="Файлы" Checked="OnNavChanged"
                                  GroupName="ServerNav" Style="{StaticResource NavTabRadioStyle}"
-                                 Tag="M5,12.55 A11,11 0 0 1 19,12.55 M8.5,16.1 A6,6 0 0 1 15.5,16.1 M12,20 H12.01" />
+                                 Tag="M3,7 V19 A2,2 0 0 0 5,21 H19 A2,2 0 0 0 21,19 V9 A2,2 0 0 0 19,7 H12 L10,4 H5 A2,2 0 0 0 3,7 Z" />
+                    <RadioButton x:Name="NavSharesBtn" Content="Общие ссылки" Checked="OnNavChanged"
+                                 GroupName="ServerNav" Style="{StaticResource NavTabRadioStyle}"
+                                 Tag="M10,13 A5,5 0 0 0 17.54,13.54 L20.54,10.54 A5,5 0 0 0 13.46,3.46 L11.75,5.17 M14,11 A5,5 0 0 0 6.46,10.46 L3.46,13.46 A5,5 0 0 0 10.54,20.54 L12.25,18.83" />
                     <RadioButton x:Name="NavUsersBtn" Content="Пользователи" Checked="OnNavChanged"
                                  GroupName="ServerNav" Style="{StaticResource NavTabRadioStyle}"
                                  Tag="M16,21 V19 A4,4 0 0 0 12,15 H6 A4,4 0 0 0 2,19 V21 M9,11 A4,4 0 1 0 9,3 A4,4 0 0 0 9,11 Z M22,21 V19 A4,4 0 0 0 19,15.13" />
+                    <RadioButton x:Name="NavConnsBtn" Content="Подключения" Checked="OnNavChanged"
+                                 GroupName="ServerNav" Style="{StaticResource NavTabRadioStyle}"
+                                 Tag="M5,12.55 A11,11 0 0 1 19,12.55 M8.5,16.1 A6,6 0 0 1 15.5,16.1 M12,20 H12.01" />
                     <RadioButton x:Name="NavLogsBtn" Content="Журнал и система" Checked="OnNavChanged"
                                  GroupName="ServerNav" Style="{StaticResource NavTabRadioStyle}"
                                  Tag="M14,2 H6 A2,2 0 0 0 4,4 V20 A2,2 0 0 0 6,22 H18 A2,2 0 0 0 20,20 V8 Z M14,2 V8 H20 M8,13 H16 M8,17 H14" />
@@ -159,9 +165,13 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="Хранилище и адреса" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                <Button Grid.Column="1" Style="{StaticResource SecondaryButtonStyle}" Height="30" Padding="12,0" FontSize="12"
-                                        Content="Открыть папку" Click="OnOpenStorageClick" />
+                                <TextBlock Grid.Column="0" Text="Хранилище и адреса" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0" TextWrapping="Wrap" />
+                                <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Style="{StaticResource SecondaryButtonStyle}" Height="30" Padding="12,0" FontSize="12"
+                                            Content="QR / Подключить" Click="OnQuickConnectClick" Margin="0,0,8,0" />
+                                    <Button Style="{StaticResource SecondaryButtonStyle}" Height="30" Padding="12,0" FontSize="12"
+                                            Content="Открыть папку" Click="OnOpenStorageClick" />
+                                </WrapPanel>
                             </Grid>
                             <ProgressBar x:Name="DiskProgress" Height="6" Minimum="0" Maximum="100" Value="0"
                                          Foreground="{DynamicResource AccentBrush}" Background="{DynamicResource BgInputBrush}"
@@ -176,14 +186,199 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
                                 <TextBlock Grid.Row="0" Grid.Column="0" Text="Веб-портал:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,8,4" />
                                 <TextBlock x:Name="EndpointWebText" Grid.Row="0" Grid.Column="1" FontWeight="Medium" Margin="0,0,0,4" TextTrimming="CharacterEllipsis" />
                                 <TextBlock Grid.Row="1" Grid.Column="0" Text="WebDAV:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,8,4" />
                                 <TextBlock x:Name="EndpointDavText" Grid.Row="1" Grid.Column="1" FontWeight="Medium" Margin="0,0,0,4" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Grid.Row="2" Grid.Column="0" Text="SFTP:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,8,0" />
-                                <TextBlock x:Name="EndpointSftpText" Grid.Row="2" Grid.Column="1" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="SFTP:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,8,4" />
+                                <TextBlock x:Name="EndpointSftpText" Grid.Row="2" Grid.Column="1" FontWeight="Medium" Margin="0,0,0,4" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Локально (LAN):" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,8,0" />
+                                <TextBlock x:Name="EndpointLanText" Grid.Row="3" Grid.Column="1" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
                             </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- PANEL FILES -->
+                <StackPanel x:Name="PanelFiles" Visibility="Collapsed">
+                    <StackPanel Margin="0,0,0,10">
+                        <TextBlock Text="Файлы хранилища" FontSize="19" FontWeight="SemiBold" />
+                        <TextBlock x:Name="FilesPathSubtitle" Text="/" FontSize="12.5"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,12">
+                        <Button Style="{StaticResource SecondaryButtonStyle}" Height="34" Content="Вверх" Click="OnFilesUpClick" Margin="0,0,8,6" />
+                        <Button Style="{StaticResource SecondaryButtonStyle}" Height="34" Content="Обновить" Click="OnFilesRefreshClick" Margin="0,0,8,6" />
+                        <Button Style="{StaticResource SecondaryButtonStyle}" Height="34" Content="Новая папка" Click="OnFilesNewFolderClick" Margin="0,0,8,6" />
+                        <Button Style="{StaticResource PrimaryButtonStyle}" Height="34" Content="Добавить файлы" Click="OnFilesUploadClick" Margin="0,0,8,6" />
+                        <Button Style="{StaticResource SecondaryButtonStyle}" Height="34" Content="Проводник" Click="OnOpenCurrentFolderClick" Margin="0,0,0,6" />
+                    </WrapPanel>
+
+                    <Border x:Name="NewFolderBar" Visibility="Collapsed" Style="{StaticResource SectionCardStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="NewFolderNameBox" Grid.Column="0" Style="{StaticResource InputBoxStyle}" ToolTip="Название новой папки" />
+                            <Button Grid.Column="2" Style="{StaticResource PrimaryButtonStyle}" Height="34" Content="Создать" Click="OnCreateFolderConfirmClick" />
+                            <Button Grid.Column="4" Style="{StaticResource SecondaryButtonStyle}" Height="34" Content="Отмена" Click="OnCreateFolderCancelClick" />
+                        </Grid>
+                    </Border>
+
+                    <Border x:Name="FilesErrorBanner" Visibility="Collapsed" Background="{DynamicResource DangerBgBrush}"
+                            CornerRadius="8" Padding="12,10" Margin="0,0,0,12">
+                        <TextBlock x:Name="FilesErrorText" Foreground="{DynamicResource DangerBrush}" FontSize="12.5" TextWrapping="Wrap" />
+                    </Border>
+
+                    <Border Style="{StaticResource SectionCardStyle}" Margin="0">
+                        <StackPanel>
+                            <TextBlock x:Name="NoFilesText" Text="Папка пуста." Foreground="{DynamicResource TextSecondaryBrush}" Visibility="Collapsed" />
+                            <ItemsControl x:Name="FilesList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="0,8">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0" Margin="0,0,12,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13.5" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0">
+                                                        <Run Text="{Binding KindLabel, Mode=OneWay}" />
+                                                        <Run Text=" • " />
+                                                        <Run Text="{Binding SizeLabel, Mode=OneWay}" />
+                                                        <Run Text=" • " />
+                                                        <Run Text="{Binding ModifiedLabel, Mode=OneWay}" />
+                                                    </TextBlock>
+                                                </StackPanel>
+                                                <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button Visibility="{Binding IsDir, Converter={StaticResource BoolToVis}}"
+                                                            Style="{StaticResource SecondaryButtonStyle}" Height="28" Padding="10,0" FontSize="12"
+                                                            Content="Открыть" Tag="{Binding}" Click="OnFileOpenClick" Margin="0,0,6,0" />
+                                                    <Button Style="{StaticResource SecondaryButtonStyle}" Height="28" Padding="10,0" FontSize="12"
+                                                            Content="Поделиться" Tag="{Binding}" Click="OnFileShareClick" Margin="0,0,6,0" />
+                                                    <Button Style="{StaticResource DangerButtonStyle}" Height="28" Padding="10,0" FontSize="12"
+                                                            Content="Удалить" Tag="{Binding}" Click="OnFileDeleteClick" />
+                                                </WrapPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- PANEL SHARES -->
+                <StackPanel x:Name="PanelShares" Visibility="Collapsed">
+                    <TextBlock Text="Общие ссылки" FontSize="19" FontWeight="SemiBold" Margin="0,0,0,4" />
+                    <TextBlock Text="Публичные ссылки на файлы и папки с ограничением по сроку и правам"
+                               FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14" TextWrapping="Wrap" />
+
+                    <Border Style="{StaticResource SectionCardStyle}">
+                        <StackPanel>
+                            <TextBlock Text="Создать новую общую ссылку" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Путь внутри хранилища" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox x:Name="SharePathBox" Style="{StaticResource InputBoxStyle}" Text="/" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Название ссылки" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox x:Name="ShareNameBox" Style="{StaticResource InputBoxStyle}" ToolTip="Например: Фото с поездки" />
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Владелец" Style="{StaticResource FieldLabelStyle}" />
+                                    <ComboBox x:Name="ShareUserCombo" Style="{StaticResource ThemedComboBoxStyle}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Срок действия" Style="{StaticResource FieldLabelStyle}" />
+                                    <ComboBox x:Name="ShareExpiryCombo" Style="{StaticResource ThemedComboBoxStyle}" SelectedIndex="0">
+                                        <ComboBoxItem Content="Бессрочно" Tag="0" />
+                                        <ComboBoxItem Content="24 часа" Tag="24" />
+                                        <ComboBoxItem Content="7 дней" Tag="168" />
+                                        <ComboBoxItem Content="30 дней" Tag="720" />
+                                    </ComboBox>
+                                </StackPanel>
+                                <StackPanel Grid.Column="4">
+                                    <TextBlock Text="Права" Style="{StaticResource FieldLabelStyle}" />
+                                    <ComboBox x:Name="ShareScopeCombo" Style="{StaticResource ThemedComboBoxStyle}" SelectedIndex="0">
+                                        <ComboBoxItem Content="Только чтение" Tag="read" />
+                                        <ComboBoxItem Content="Чтение и загрузка" Tag="write" />
+                                    </ComboBox>
+                                </StackPanel>
+                            </Grid>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0" Style="{StaticResource PrimaryButtonStyle}" Content="Создать ссылку" Click="OnCreateShareClick" />
+                                <TextBlock x:Name="SharesFeedbackText" Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0"
+                                           FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource SectionCardStyle}" Margin="0">
+                        <StackPanel>
+                            <TextBlock x:Name="SharesHeader" Text="Активные ссылки (0)" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
+                            <TextBlock x:Name="NoSharesText" Text="Общих ссылок пока нет." Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <ItemsControl x:Name="SharesList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0" Padding="0,10">
+                                            <Grid>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <StackPanel Grid.Row="0">
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13.5" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap">
+                                                        <Run Text="{Binding PathsLabel, Mode=OneWay}" />
+                                                        <Run Text=" • " />
+                                                        <Run Text="{Binding Username, Mode=OneWay}" />
+                                                        <Run Text=" • " />
+                                                        <Run Text="{Binding ScopeLabel, Mode=OneWay}" />
+                                                        <Run Text=" • " />
+                                                        <Run Text="{Binding ExpiresLabel, Mode=OneWay}" />
+                                                    </TextBlock>
+                                                </StackPanel>
+                                                <WrapPanel Grid.Row="1" Orientation="Horizontal" Margin="0,8,0,0">
+                                                    <Button Style="{StaticResource SecondaryButtonStyle}" Height="28" Padding="10,0" FontSize="12"
+                                                            Content="Копировать URL" Tag="{Binding}" Click="OnCopyShareUrlClick" Margin="0,0,6,0" />
+                                                    <Button Style="{StaticResource SecondaryButtonStyle}" Height="28" Padding="10,0" FontSize="12"
+                                                            Content="Открыть" Tag="{Binding}" Click="OnOpenShareUrlClick" Margin="0,0,6,0" />
+                                                    <Button Style="{StaticResource DangerButtonStyle}" Height="28" Padding="10,0" FontSize="12"
+                                                            Content="Отозвать" Tag="{Binding}" Click="OnRevokeShareClick" />
+                                                </WrapPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -205,7 +400,7 @@
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="1.2*" />
-                                                    <ColumnDefinition Width="80" />
+                                                    <ColumnDefinition Width="76" />
                                                     <ColumnDefinition Width="1.5*" />
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
@@ -271,16 +466,18 @@
                     </Border>
 
                     <Border Style="{StaticResource SectionCardStyle}" Margin="0">
-                        <ItemsControl x:Name="UsersList">
+                        <StackPanel>
+                            <TextBlock x:Name="NoUsersText" Text="Пользователи не загружены." Foreground="{DynamicResource TextSecondaryBrush}" Visibility="Collapsed" />
+                            <ItemsControl x:Name="UsersList">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Border BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="0,10">
                                         <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0" Margin="0,0,12,0" VerticalAlignment="Center">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <StackPanel Grid.Row="0" VerticalAlignment="Center">
                                                 <StackPanel Orientation="Horizontal">
                                                     <TextBlock Text="{Binding Username}" FontWeight="SemiBold" FontSize="13.5" />
                                                     <Border Visibility="{Binding IsPortalAdmin, Converter={StaticResource BoolToVis}}"
@@ -288,7 +485,7 @@
                                                         <TextBlock Text="Админ" FontSize="11" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" />
                                                     </Border>
                                                 </StackPanel>
-                                                <TextBlock FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis">
+                                                <TextBlock FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0" TextWrapping="Wrap">
                                                     <Run Text="{Binding PermissionsLabel, Mode=OneWay}" />
                                                     <Run Text=" • " />
                                                     <Run Text="{Binding QuotaLabel, Mode=OneWay}" />
@@ -297,7 +494,9 @@
                                                            Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
                                             </StackPanel>
 
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <WrapPanel Grid.Row="1" Orientation="Horizontal" Margin="0,8,0,0">
+                                                <Button Style="{StaticResource SecondaryButtonStyle}" Height="30" Padding="10,0" FontSize="12"
+                                                        Content="QR / Подключить" Tag="{Binding}" Click="OnConnectUserDeviceClick" Margin="0,0,6,0" />
                                                 <Button Style="{StaticResource SecondaryButtonStyle}" Height="30" Padding="10,0" FontSize="12"
                                                         Content="Изменить" Tag="{Binding}" Click="OnEditUserClick" Margin="0,0,6,0" />
                                                 <Button Style="{StaticResource SecondaryButtonStyle}" Height="30" Padding="10,0" FontSize="12"
@@ -308,12 +507,13 @@
                                                 </Button>
                                                 <Button Style="{StaticResource DangerButtonStyle}" Height="30" Padding="10,0" FontSize="12"
                                                         Content="Удалить" Tag="{Binding}" Click="OnDeleteUserClick" />
-                                            </StackPanel>
+                                            </WrapPanel>
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+                        </StackPanel>
                     </Border>
                 </StackPanel>
 

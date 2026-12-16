@@ -8,7 +8,7 @@ namespace AuraCloud.Server.Services;
 
 public sealed class SessionData
 {
-    public required string Username { get; init; }
+    public required string Username { get; set; }
     public required string UserJwt { get; set; }
     public required DateTimeOffset ExpiresAt { get; init; }
 }
@@ -92,6 +92,15 @@ public sealed class SessionService
         }
 
         return null;
+    }
+
+    public void RenameSessionUser(string oldUsername, string newUsername)
+    {
+        foreach (var kv in _sessions)
+        {
+            if (string.Equals(kv.Value.Username, oldUsername, StringComparison.OrdinalIgnoreCase))
+                kv.Value.Username = newUsername;
+        }
     }
 
     public void RemoveSession(string? cookieValue)

@@ -152,8 +152,10 @@ public sealed class SettingsAndSecrets
             int? port = int.TryParse(q["port"], out var p) ? p : null;
             return new ParsedConnectProfile(
                 q["web"],
+                q["lanweb"],
                 q["webdav"],
                 q["sftp"],
+                q["lan"],
                 port,
                 q["user"]);
         }
@@ -166,8 +168,10 @@ public sealed class SettingsAndSecrets
             int? port = root.TryGetProperty("sftpPort", out var pel) && pel.TryGetInt32(out var pv) ? pv : null;
             return new ParsedConnectProfile(
                 GetStr("webUrl"),
+                GetStr("lanWebUrl"),
                 GetStr("webDavUrl"),
                 GetStr("sftpHost"),
+                GetStr("lanHost"),
                 port,
                 GetStr("username"));
         }

@@ -196,6 +196,7 @@ export const api = {
   adminUpdateUser: (
     username: string,
     payload: {
+      newUsername?: string;
       status: number;
       password?: string;
       homeDir?: string;

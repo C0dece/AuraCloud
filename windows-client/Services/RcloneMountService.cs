@@ -25,6 +25,41 @@ public sealed class RcloneMountService : IDisposable
 
     public bool IsMounted => _mountProcess is { HasExited: false } && !string.IsNullOrEmpty(_mountedDrive);
     public string? MountedDrive => IsMounted ? _mountedDrive : null;
+    public string? ActiveRouteLabel { get; private set; }
+
+    public static async Task<bool> IsTcpReachableAsync(string? host, int port, int timeoutMs = 450)
+    {
+        if (string.IsNullOrWhiteSpace(host) || port is < 1 or > 65535)
+            return false;
+        try
+        {
+            using var client = new TcpClient();
+            using var cts = new CancellationTokenSource(timeoutMs);
+            await client.ConnectAsync(host.Trim(), port, cts.Token);
+            return client.Connected;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static async Task<string> ResolveEffectiveApiUrlAsync(AppSettings settings)
+    {
+        if (settings.PreferLan && !string.IsNullOrWhiteSpace(settings.LanWebUrl) &&
+            Uri.TryCreate(settings.LanWebUrl, UriKind.Absolute, out var lanUri))
+        {
+            var port = lanUri.Port > 0 ? lanUri.Port : (lanUri.Scheme == "https" ? 443 : 80);
+            if (await IsTcpReachableAsync(lanUri.Host, port))
+                return settings.LanWebUrl.TrimEnd('/');
+        }
+        if (settings.PreferLan && !string.IsNullOrWhiteSpace(settings.LanHost) &&
+            await IsTcpReachableAsync(settings.LanHost, 18090))
+        {
+            return $"http://{settings.LanHost.Trim()}:18090";
+        }
+        return settings.CloudApiUrl.Trim().TrimEnd('/');
+    }
 
     public event Action<ConnectionState, string>? StateChanged;
 
@@ -131,6 +166,15 @@ public sealed class RcloneMountService : IDisposable
             Directory.CreateDirectory(cacheDir);
             var vfsMode = settings.VfsCacheMode == "full" ? "full" : "writes";
 
+            var useLan = settings.Protocol == MountProtocol.Sftp
+                && settings.PreferLan
+                && !string.IsNullOrWhiteSpace(settings.LanHost)
+                && await IsTcpReachableAsync(settings.LanHost, settings.SftpPort);
+            var effectiveSftpHost = useLan ? settings.LanHost.Trim() : settings.SftpHost.Trim();
+            ActiveRouteLabel = settings.Protocol == MountProtocol.Sftp
+                ? (useLan ? $"Локальная сеть • {effectiveSftpHost}:{settings.SftpPort}" : $"Интернет • {effectiveSftpHost}:{settings.SftpPort}")
+                : $"WebDAV • {settings.WebDavUrl}";
+
             var psi = new ProcessStartInfo
             {
                 FileName = rcloneExe,
@@ -142,7 +186,7 @@ public sealed class RcloneMountService : IDisposable
                 StandardErrorEncoding = Utf8NoBom,
                 StandardOutputEncoding = Utf8NoBom
             };
-            ApplyRcloneEnv(psi, settings, obscuredPass);
+            ApplyRcloneEnv(psi, settings, effectiveSftpHost, obscuredPass);
 
             _recentErrors.Clear();
             var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
@@ -238,7 +282,8 @@ public sealed class RcloneMountService : IDisposable
 
     public async Task<StorageStats?> QueryStorageStatsAsync(AppSettings settings, string password, AuraCloudApiClient apiClient, CancellationToken ct = default)
     {
-        var apiCheck = await apiClient.CheckUserAsync(settings.CloudApiUrl, settings.Username, password, ct);
+        var apiUrl = await ResolveEffectiveApiUrlAsync(settings);
+        var apiCheck = await apiClient.CheckUserAsync(apiUrl, settings.Username, password, ct);
 
         if (apiCheck.Success && apiCheck.QuotaSize is > 0 && apiCheck.UsedBytes is >= 0)
         {
@@ -418,7 +463,7 @@ public sealed class RcloneMountService : IDisposable
         return result;
     }
 
-    private static void ApplyRcloneEnv(ProcessStartInfo psi, AppSettings settings, string obscuredPass)
+    private static void ApplyRcloneEnv(ProcessStartInfo psi, AppSettings settings, string effectiveSftpHost, string obscuredPass)
     {
         psi.EnvironmentVariables["RCLONE_CONFIG_AURACLOUD_USER"] = settings.Username.Trim();
         psi.EnvironmentVariables["RCLONE_CONFIG_AURACLOUD_PASS"] = obscuredPass;
@@ -426,7 +471,7 @@ public sealed class RcloneMountService : IDisposable
         if (settings.Protocol == MountProtocol.Sftp)
         {
             psi.EnvironmentVariables["RCLONE_CONFIG_AURACLOUD_TYPE"] = "sftp";
-            psi.EnvironmentVariables["RCLONE_CONFIG_AURACLOUD_HOST"] = settings.SftpHost.Trim();
+            psi.EnvironmentVariables["RCLONE_CONFIG_AURACLOUD_HOST"] = effectiveSftpHost;
             psi.EnvironmentVariables["RCLONE_CONFIG_AURACLOUD_PORT"] = settings.SftpPort.ToString();
             psi.EnvironmentVariables["RCLONE_CONFIG_AURACLOUD_KNOWN_HOSTS_FILE"] = "none";
         }

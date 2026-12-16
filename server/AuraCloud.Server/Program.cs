@@ -296,6 +296,40 @@ static long ComputeDirSize(string dir, int maxFiles = 5000)
     return total;
 }
 
+static string? ResolveLanHost(ServerConfig cfg)
+{
+    if (!string.IsNullOrWhiteSpace(cfg.LocalLanHost))
+        return cfg.LocalLanHost.Trim();
+
+    try
+    {
+        foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (ni.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
+            if (ni.NetworkInterfaceType is System.Net.NetworkInformation.NetworkInterfaceType.Loopback
+                or System.Net.NetworkInformation.NetworkInterfaceType.Tunnel
+                or System.Net.NetworkInformation.NetworkInterfaceType.Ppp) continue;
+
+            var name = ni.Name + " " + ni.Description;
+            if (name.Contains("VPN", StringComparison.OrdinalIgnoreCase) ||
+                name.Contains("WireGuard", StringComparison.OrdinalIgnoreCase) ||
+                name.Contains("HomeProxy", StringComparison.OrdinalIgnoreCase) ||
+                name.Contains("sing-box", StringComparison.OrdinalIgnoreCase) ||
+                name.Contains("vEthernet", StringComparison.OrdinalIgnoreCase)) continue;
+
+            foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+            {
+                if (ua.Address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
+                var b = ua.Address.GetAddressBytes();
+                if ((b[0] == 192 && b[1] == 168) || b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31))
+                    return ua.Address.ToString();
+            }
+        }
+    }
+    catch { }
+    return null;
+}
+
 static string ResolvePublicWebUrl(HttpContext ctx, ServerConfig cfg)
 {
     if (!string.IsNullOrWhiteSpace(cfg.PublicWebUrl))
@@ -908,13 +942,17 @@ app.MapGet("/api/device/profile", async (HttpContext ctx, SftpGoClient sftpGo, C
     var webDav = string.IsNullOrWhiteSpace(config.PublicWebDavUrl) ? webUrl : config.PublicWebDavUrl;
     var sftpHost = string.IsNullOrWhiteSpace(config.PublicSftpHost) ? new Uri(webUrl).Host : config.PublicSftpHost;
     var sftpPort = config.PublicSftpPort > 0 ? config.PublicSftpPort : 2022;
+    var lanHost = ResolveLanHost(config);
+    var listenUri = new Uri(config.ListenUrl);
+    var lanWebUrl = string.IsNullOrWhiteSpace(lanHost) ? null : $"http://{lanHost}:{listenUri.Port}";
 
     var connectUrl = $"auracloud://connect?name={Uri.EscapeDataString("AuraCloud")}" +
                      $"&web={Uri.EscapeDataString(webUrl)}" +
                      $"&webdav={Uri.EscapeDataString(webDav)}" +
                      $"&sftp={Uri.EscapeDataString(sftpHost)}" +
                      $"&port={sftpPort}" +
-                     $"&user={Uri.EscapeDataString(user.Username)}";
+                     $"&user={Uri.EscapeDataString(user.Username)}" +
+                     (string.IsNullOrWhiteSpace(lanHost) ? "" : $"&lan={Uri.EscapeDataString(lanHost)}&lanweb={Uri.EscapeDataString(lanWebUrl!)}");
 
     var qr = QrCode.EncodeText(connectUrl, QrCode.Ecc.Medium);
     var qrSvg = qr.ToSvgString(2);
@@ -927,6 +965,8 @@ app.MapGet("/api/device/profile", async (HttpContext ctx, SftpGoClient sftpGo, C
         webDavUrl = webDav,
         sftpHost,
         sftpPort,
+        lanHost,
+        lanWebUrl,
         username = user.Username
     }, new JsonSerializerOptions { WriteIndented = true });
 
@@ -939,6 +979,8 @@ app.MapGet("/api/device/profile", async (HttpContext ctx, SftpGoClient sftpGo, C
         webDavUrl = webDav,
         sftpHost,
         sftpPort,
+        lanHost,
+        lanWebUrl,
         username = user.Username
     });
 });
@@ -1039,6 +1081,7 @@ app.MapPut("/api/admin/users/{username}", async (
     AdminUpdateUserRequest req,
     HttpContext ctx,
     SftpGoClient sftpGo,
+    SessionService sessions,
     CancellationToken ct) =>
 {
     var (_, current) = await RequireUserAsync(ctx, sftpGo, ct);
@@ -1049,6 +1092,31 @@ app.MapPut("/api/admin/users/{username}", async (
     if (existing is null)
         return Results.NotFound(new { error = "Пользователь не найден." });
 
+    // Prevent locking yourself out of portal admin
+    if (string.Equals(username, current.Username, StringComparison.OrdinalIgnoreCase) && !req.IsPortalAdmin)
+        return Results.BadRequest(new { error = "Нельзя снять права администратора с самого себя." });
+
+    var targetUsername = username;
+    var requestedNew = req.NewUsername?.Trim();
+    if (!string.IsNullOrWhiteSpace(requestedNew) && !string.Equals(requestedNew, username, StringComparison.Ordinal))
+    {
+        var collision = await sftpGo.GetUserByAdminAsync(requestedNew, ct);
+        if (collision is not null && !string.Equals(requestedNew, username, StringComparison.OrdinalIgnoreCase))
+            return Results.BadRequest(new { error = $"Пользователь «{requestedNew}» уже существует." });
+
+        var (renOk, renErr) = await sftpGo.RenameUserPreservingPasswordAsync(username, requestedNew, ct);
+        if (!renOk)
+            return Results.BadRequest(new { error = renErr ?? "Не удалось переименовать пользователя." });
+
+        if (config.AdminUsers.RemoveAll(u => string.Equals(u, username, StringComparison.OrdinalIgnoreCase)) > 0)
+        {
+            config.AdminUsers.Add(requestedNew);
+            await SaveConfigAsync(config);
+        }
+        targetUsername = requestedNew;
+        sessions.RenameSessionUser(username, targetUsername);
+    }
+
     var curHome = existing.Value.TryGetProperty("home_dir", out var hd) ? hd.GetString() ?? config.StorageRoot : config.StorageRoot;
     var homeDir = string.IsNullOrWhiteSpace(req.HomeDir) ? curHome : req.HomeDir.Trim();
     Directory.CreateDirectory(homeDir);
@@ -1058,7 +1126,7 @@ app.MapPut("/api/admin/users/{username}", async (
 
     var payload = new Dictionary<string, object?>
     {
-        ["username"] = username,
+        ["username"] = targetUsername,
         ["status"] = req.Status == 0 ? 0 : 1,
         ["home_dir"] = homeDir,
         ["quota_size"] = quotaBytes,
@@ -1068,25 +1136,21 @@ app.MapPut("/api/admin/users/{username}", async (
     if (!string.IsNullOrEmpty(req.Password))
         payload["password"] = req.Password;
 
-    var (ok, err) = await sftpGo.UpdateUserAsync(username, payload, ct);
+    var (ok, err) = await sftpGo.UpdateUserAsync(targetUsername, payload, ct);
     if (!ok) return Results.BadRequest(new { error = err ?? "Не удалось обновить пользователя." });
 
-    // Prevent locking yourself out of portal admin
-    if (string.Equals(username, current.Username, StringComparison.OrdinalIgnoreCase) && !req.IsPortalAdmin)
-        return Results.BadRequest(new { error = "Нельзя снять права администратора с самого себя." });
-
-    if (req.IsPortalAdmin && !IsPortalAdmin(username))
+    if (req.IsPortalAdmin && !IsPortalAdmin(targetUsername))
     {
-        config.AdminUsers.Add(username);
+        config.AdminUsers.Add(targetUsername);
         await SaveConfigAsync(config);
     }
-    else if (!req.IsPortalAdmin && IsPortalAdmin(username))
+    else if (!req.IsPortalAdmin && IsPortalAdmin(targetUsername))
     {
-        config.AdminUsers.RemoveAll(u => string.Equals(u, username, StringComparison.OrdinalIgnoreCase));
+        config.AdminUsers.RemoveAll(u => string.Equals(u, targetUsername, StringComparison.OrdinalIgnoreCase));
         await SaveConfigAsync(config);
     }
 
-    return Results.Ok(new { ok = true });
+    return Results.Ok(new { ok = true, username = targetUsername });
 });
 
 app.MapDelete("/api/admin/users/{username}", async (

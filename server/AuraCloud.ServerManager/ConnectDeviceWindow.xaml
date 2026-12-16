@@ -1,0 +1,83 @@
+<Window x:Class="AuraCloud.ServerManager.ConnectDeviceWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Подключение устройства — AuraCloud"
+        Width="580"
+        Height="640"
+        MinWidth="500"
+        MinHeight="540"
+        ResizeMode="CanResize"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource BgAppBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        FontFamily="Segoe UI Variable, Segoe UI">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="24,20">
+        <StackPanel>
+            <TextBlock x:Name="TitleText" Text="Подключение устройства" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,4" TextWrapping="Wrap" />
+            <TextBlock Text="Отсканируйте QR-код на Android или вставьте ссылку в клиент Windows"
+                       FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,16" TextWrapping="Wrap" />
+
+            <!-- QR Card -->
+            <Border Style="{StaticResource SectionCardStyle}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Grid.Column="0" Background="White" CornerRadius="10" Padding="10" Margin="0,0,16,0"
+                            VerticalAlignment="Center" HorizontalAlignment="Left">
+                        <Image x:Name="QrImage" Width="168" Height="168" Stretch="Uniform"
+                               RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Быстрый импорт профиля" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,6" TextWrapping="Wrap" />
+                        <TextBlock Text="Профиль уже включает ваш внешний адрес, локальный IP для быстрой работы дома (LAN) и учётную запись."
+                                   FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,12" />
+                        <WrapPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource PrimaryButtonStyle}" Height="32" Padding="12,0" FontSize="12.5"
+                                    Content="Копировать ссылку" Click="OnCopyUrlClick" Margin="0,0,8,8" />
+                            <Button Style="{StaticResource SecondaryButtonStyle}" Height="32" Padding="12,0" FontSize="12.5"
+                                    Content="Сохранить .auracloud" Click="OnSaveFileClick" Margin="0,0,0,8" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Deep Link & Endpoints -->
+            <Border Style="{StaticResource SectionCardStyle}" Margin="0">
+                <StackPanel>
+                    <TextBlock Text="Ссылка подключения (auracloud://)" Style="{StaticResource FieldLabelStyle}" />
+                    <TextBox x:Name="ConnectUrlBox" Style="{StaticResource InputBoxStyle}" IsReadOnly="True" Margin="0,0,0,12" />
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="124" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Веб-портал (WAN):" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,8,8" />
+                        <TextBox x:Name="WebWanBox" Grid.Row="0" Grid.Column="1" Style="{StaticResource InputBoxStyle}" Height="32" FontSize="12.5" IsReadOnly="True" Margin="0,0,0,8" />
+
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Веб в сети (LAN):" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,8,8" />
+                        <TextBox x:Name="WebLanBox" Grid.Row="1" Grid.Column="1" Style="{StaticResource InputBoxStyle}" Height="32" FontSize="12.5" IsReadOnly="True" Margin="0,0,0,8" />
+
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="SFTP (WAN / LAN):" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,8,8" />
+                        <TextBox x:Name="SftpBox" Grid.Row="2" Grid.Column="1" Style="{StaticResource InputBoxStyle}" Height="32" FontSize="12.5" IsReadOnly="True" Margin="0,0,0,8" />
+
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="WebDAV (HTTPS):" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBox x:Name="WebDavBox" Grid.Row="3" Grid.Column="1" Style="{StaticResource InputBoxStyle}" Height="32" FontSize="12.5" IsReadOnly="True" />
+                    </Grid>
+
+                    <TextBlock x:Name="FeedbackText" FontSize="12" Foreground="{DynamicResource SuccessBrush}" Margin="0,12,0,0" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Window>

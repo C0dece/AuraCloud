@@ -13,6 +13,10 @@ public sealed class ServerConfig
     [JsonPropertyName("sftpGoAdminUsername")] public string SftpGoAdminUsername { get; set; } = string.Empty;
     [JsonPropertyName("sftpGoAdminPassword")] public string SftpGoAdminPassword { get; set; } = string.Empty;
     [JsonPropertyName("storageRoot")] public string StorageRoot { get; set; } = @"D:\Storage";
+    [JsonPropertyName("localLanHost")] public string LocalLanHost { get; set; } = string.Empty;
+    [JsonPropertyName("caddyExe")] public string CaddyExe { get; set; } = string.Empty;
+    [JsonPropertyName("caddyConfig")] public string CaddyConfig { get; set; } = string.Empty;
+    [JsonPropertyName("caddyTaskName")] public string CaddyTaskName { get; set; } = string.Empty;
     [JsonPropertyName("adminUsers")] public List<string> AdminUsers { get; set; } = new();
     [JsonPropertyName("githubRepo")] public string GithubRepo { get; set; } = "C0dece/AuraCloud";
     [JsonPropertyName("updateChannel")] public string UpdateChannel { get; set; } = "stable";
@@ -42,6 +46,7 @@ public sealed record AdminCreateUserRequest(
     string? Description);
 
 public sealed record AdminUpdateUserRequest(
+    string? NewUsername,
     int Status,
     string? Password,
     string? HomeDir,

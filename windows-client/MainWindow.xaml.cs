@@ -83,6 +83,7 @@ public partial class MainWindow : Window
         PortalUrlBox.Text = _settings.CloudApiUrl;
         ProtocolCombo.SelectedIndex = _settings.Protocol == MountProtocol.WebDav ? 1 : 0;
         SftpHostBox.Text = _settings.SftpHost;
+        LanHostBox.Text = _settings.LanHost;
         SftpPortBox.Text = _settings.SftpPort.ToString();
         WebDavUrlBox.Text = _settings.WebDavUrl;
         UsernameBox.Text = _settings.Username;
@@ -91,6 +92,7 @@ public partial class MainWindow : Window
         ThemeCombo.SelectedIndex = (int)_settings.Theme;
         StartupToggle.IsChecked = SettingsAndSecrets.IsStartupEnabled();
         AutoConnectToggle.IsChecked = _settings.AutoConnectOnStart;
+        PreferLanToggle.IsChecked = _settings.PreferLan;
         VfsModeCombo.SelectedIndex = _settings.VfsCacheMode == "full" ? 1 : 0;
 
         ToggleProtocolInputs();
@@ -107,11 +109,19 @@ public partial class MainWindow : Window
 
     private void UpdateEndpointSummary()
     {
+        if (!string.IsNullOrEmpty(_mountService.ActiveRouteLabel) && _mountService.IsMounted)
+        {
+            ActiveEndpointText.Text = _mountService.ActiveRouteLabel;
+            return;
+        }
         if (_settings.Protocol == MountProtocol.Sftp)
         {
-            ActiveEndpointText.Text = string.IsNullOrWhiteSpace(_settings.SftpHost)
-                ? "Подключение не настроено"
-                : $"SFTP • {_settings.SftpHost}:{_settings.SftpPort}";
+            if (string.IsNullOrWhiteSpace(_settings.SftpHost) && string.IsNullOrWhiteSpace(_settings.LanHost))
+                ActiveEndpointText.Text = "Подключение не настроено";
+            else if (!string.IsNullOrWhiteSpace(_settings.LanHost) && _settings.PreferLan)
+                ActiveEndpointText.Text = $"Авто (LAN {_settings.LanHost} / {_settings.SftpHost}):{_settings.SftpPort}";
+            else
+                ActiveEndpointText.Text = $"SFTP • {_settings.SftpHost}:{_settings.SftpPort}";
         }
         else
         {
@@ -175,6 +185,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        UpdateEndpointSummary();
         ConnectToggleBtn.IsEnabled = true;
 
         if (mounted && !string.IsNullOrEmpty(drive))
@@ -283,14 +294,15 @@ public partial class MainWindow : Window
         Process.Start(new ProcessStartInfo { FileName = "explorer.exe", Arguments = $"{drive}\\", UseShellExecute = true });
     }
 
-    private void OnOpenWebClick(object sender, RoutedEventArgs e)
+    private async void OnOpenWebClick(object sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrWhiteSpace(_settings.CloudApiUrl))
+        var effectiveUrl = await RcloneMountService.ResolveEffectiveApiUrlAsync(_settings);
+        if (string.IsNullOrWhiteSpace(effectiveUrl))
         {
             NavConnectBtn.IsChecked = true;
             return;
         }
-        Process.Start(new ProcessStartInfo { FileName = _settings.CloudApiUrl, UseShellExecute = true });
+        Process.Start(new ProcessStartInfo { FileName = effectiveUrl, UseShellExecute = true });
     }
 
     private async void OnRefreshStatsClick(object sender, RoutedEventArgs e) => await RefreshStorageStatsAsync();
@@ -372,7 +384,9 @@ public partial class MainWindow : Window
             }
 
             if (!string.IsNullOrWhiteSpace(parsed.WebUrl)) PortalUrlBox.Text = parsed.WebUrl;
+            if (!string.IsNullOrWhiteSpace(parsed.LanWebUrl)) _settings.LanWebUrl = parsed.LanWebUrl;
             if (!string.IsNullOrWhiteSpace(parsed.SftpHost)) SftpHostBox.Text = parsed.SftpHost;
+            if (!string.IsNullOrWhiteSpace(parsed.LanHost)) LanHostBox.Text = parsed.LanHost;
             if (parsed.SftpPort is > 0) SftpPortBox.Text = parsed.SftpPort.Value.ToString();
             if (!string.IsNullOrWhiteSpace(parsed.WebDavUrl)) WebDavUrlBox.Text = parsed.WebDavUrl;
             if (!string.IsNullOrWhiteSpace(parsed.Username)) UsernameBox.Text = parsed.Username;
@@ -397,6 +411,7 @@ public partial class MainWindow : Window
         _settings.CloudApiUrl = PortalUrlBox.Text.Trim().TrimEnd('/');
         _settings.Protocol = ProtocolCombo.SelectedIndex == 1 ? MountProtocol.WebDav : MountProtocol.Sftp;
         _settings.SftpHost = SftpHostBox.Text.Trim();
+        _settings.LanHost = LanHostBox.Text.Trim();
         _settings.SftpPort = port;
         _settings.WebDavUrl = WebDavUrlBox.Text.Trim().TrimEnd('/');
         _settings.Username = UsernameBox.Text.Trim();
@@ -410,13 +425,14 @@ public partial class MainWindow : Window
 
         try
         {
-            if (string.IsNullOrWhiteSpace(_settings.CloudApiUrl))
+            var effectiveUrl = await RcloneMountService.ResolveEffectiveApiUrlAsync(_settings);
+            if (string.IsNullOrWhiteSpace(effectiveUrl))
             {
                 SetConnectFeedback("Параметры сохранены локально (URL портала не указан).", isError: false);
                 return;
             }
 
-            var res = await _apiClient.CheckUserAsync(_settings.CloudApiUrl, _settings.Username, PasswordBox.Password);
+            var res = await _apiClient.CheckUserAsync(effectiveUrl, _settings.Username, PasswordBox.Password);
             if (res.Success)
             {
                 SetConnectFeedback("Подключение подтверждено и сохранено в DPAPI.", isError: false);
@@ -456,8 +472,10 @@ public partial class MainWindow : Window
     {
         if (_initializing) return;
         _settings.AutoConnectOnStart = AutoConnectToggle.IsChecked == true;
+        _settings.PreferLan = PreferLanToggle.IsChecked == true;
         _store.SaveSettings(_settings);
         SettingsAndSecrets.SetStartupEnabled(StartupToggle.IsChecked == true);
+        UpdateEndpointSummary();
     }
 
     private void OnVfsModeChanged(object sender, SelectionChangedEventArgs e)

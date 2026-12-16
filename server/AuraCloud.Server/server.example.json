@@ -1,15 +1,19 @@
 {
   "listenUrl": "http://127.0.0.1:18090",
-  "publicWebUrl": "https://cloud.example.com",
-  "publicWebDavUrl": "https://dav.example.com",
-  "publicSftpHost": "sftp.example.com",
+  "publicWebUrl": "https://cloud.example.org",
+  "publicWebDavUrl": "https://dav.example.org",
+  "publicSftpHost": "example.org",
   "publicSftpPort": 2022,
+  "localLanHost": "",
+  "caddyExe": "",
+  "caddyConfig": "",
+  "caddyTaskName": "",
   "sftpGoApiUrl": "http://127.0.0.1:18080",
-  "sftpGoAdminUsername": "admin",
-  "sftpGoAdminPassword": "",
+  "sftpGoAdminUsername": "auracloudsvc",
+  "sftpGoAdminPassword": "REPLACE_WITH_SFTPGO_ADMIN_PASSWORD",
   "storageRoot": "D:\\Storage",
   "adminUsers": [
-    "user"
+    "admin"
   ],
   "githubRepo": "C0dece/AuraCloud",
   "updateChannel": "stable",

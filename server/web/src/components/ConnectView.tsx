@@ -112,6 +112,25 @@ export function ConnectView({ notify }: { notify: (msg: string) => void }) {
                   <Copy size={13} />
                 </button>
               </div>
+
+              {profile.lanHost && (
+                <div className="kv-row">
+                  <div className="kv-info">
+                    <span className="kv-label">Локальная сеть (прямое подключение рядом с сервером)</span>
+                    <span className="kv-value mono tabular">
+                      {profile.lanHost}:{profile.sftpPort}
+                    </span>
+                  </div>
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => void copyText("LAN-адрес", `${profile.lanHost}:${profile.sftpPort}`)}
+                    aria-label="Копировать LAN-адрес"
+                    title="Копировать LAN-адрес"
+                  >
+                    <Copy size={13} />
+                  </button>
+                </div>
+              )}
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>

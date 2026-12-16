@@ -24,13 +24,16 @@ public enum ThemePreference
 public sealed class AppSettings
 {
     public string CloudApiUrl { get; set; } = string.Empty;
+    public string LanWebUrl { get; set; } = string.Empty;
     public MountProtocol Protocol { get; set; } = MountProtocol.Sftp;
     public string SftpHost { get; set; } = string.Empty;
+    public string LanHost { get; set; } = string.Empty;
     public int SftpPort { get; set; } = 2022;
     public string WebDavUrl { get; set; } = string.Empty;
     public string Username { get; set; } = string.Empty;
     public string DriveLetter { get; set; } = "Z:";
     public bool AutoConnectOnStart { get; set; } = false;
+    public bool PreferLan { get; set; } = true;
     public string VfsCacheMode { get; set; } = "writes";
     public ThemePreference Theme { get; set; } = ThemePreference.Dark;
     public string GithubRepo { get; set; } = "C0dece/AuraCloud";
@@ -68,8 +71,10 @@ public sealed class StorageStats
 
 public sealed record ParsedConnectProfile(
     string? WebUrl,
+    string? LanWebUrl,
     string? WebDavUrl,
     string? SftpHost,
+    string? LanHost,
     int? SftpPort,
     string? Username);
 

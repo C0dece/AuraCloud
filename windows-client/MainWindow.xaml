@@ -163,11 +163,11 @@
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="16" />
-                                <ColumnDefinition Width="170" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="156" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                <TextBlock Text="Буква подключаемого диска" FontSize="13.5" FontWeight="SemiBold" />
+                                <TextBlock Text="Буква подключаемого диска" FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap" />
                                 <TextBlock x:Name="EnvCheckText" Text="Проверка rclone и WinFsp..." FontSize="12"
                                            Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0" TextWrapping="Wrap" />
                             </StackPanel>
@@ -181,27 +181,20 @@
                 <StackPanel x:Name="PanelConnect" Visibility="Collapsed">
                     <TextBlock Text="Подключение к серверу" FontSize="19" FontWeight="SemiBold" Margin="0,0,0,4" />
                     <TextBlock Text="Импортируйте готовую ссылку из веб-портала или заполните параметры вручную"
-                               FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,16" />
+                               FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,16" TextWrapping="Wrap" />
 
                     <!-- Quick Import -->
                     <Border Style="{StaticResource SectionCardStyle}">
                         <StackPanel>
                             <TextBlock Text="Быстрый импорт профиля" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="8" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="8" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBox x:Name="ImportLinkBox" Grid.Column="0" Style="{StaticResource InputBoxStyle}"
-                                         ToolTip="Вставьте ссылку auracloud://connect?..." />
-                                <Button Grid.Column="2" Style="{StaticResource SecondaryButtonStyle}" Height="34"
-                                        Content="Применить" Click="OnApplyImportLinkClick" />
-                                <Button Grid.Column="4" Style="{StaticResource SecondaryButtonStyle}" Height="34"
-                                        Content="Файл .auracloud" Click="OnImportFileClick" />
-                            </Grid>
+                            <TextBox x:Name="ImportLinkBox" Style="{StaticResource InputBoxStyle}" Margin="0,0,0,10"
+                                     ToolTip="Вставьте ссылку auracloud://connect?..." />
+                            <WrapPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource SecondaryButtonStyle}" Height="34" Margin="0,0,8,0"
+                                        Content="Применить ссылку" Click="OnApplyImportLinkClick" />
+                                <Button Style="{StaticResource SecondaryButtonStyle}" Height="34"
+                                        Content="Открыть .auracloud" Click="OnImportFileClick" />
+                            </WrapPanel>
                         </StackPanel>
                     </Border>
 
@@ -215,7 +208,7 @@
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="12" />
-                                    <ColumnDefinition Width="160" />
+                                    <ColumnDefinition Width="105" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0">
                                     <TextBlock Text="Протокол монтирования" Style="{StaticResource FieldLabelStyle}" />
@@ -231,8 +224,10 @@
                             </Grid>
 
                             <StackPanel x:Name="SftpHostPanel" Margin="0,0,0,12">
-                                <TextBlock Text="Хост SFTP" Style="{StaticResource FieldLabelStyle}" />
-                                <TextBox x:Name="SftpHostBox" Style="{StaticResource InputBoxStyle}" />
+                                <TextBlock Text="Внешний хост SFTP (через интернет)" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox x:Name="SftpHostBox" Style="{StaticResource InputBoxStyle}" Margin="0,0,0,12" />
+                                <TextBlock Text="Локальный IP / хост в вашей сети (LAN, если сервер рядом)" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox x:Name="LanHostBox" Style="{StaticResource InputBoxStyle}" ToolTip="Например: 192.168.1.10 (определится автоматически из ссылки auracloud://)" />
                             </StackPanel>
 
                             <StackPanel x:Name="WebDavUrlPanel" Visibility="Collapsed" Margin="0,0,0,12">
@@ -274,19 +269,19 @@
                 <StackPanel x:Name="PanelSettings" Visibility="Collapsed">
                     <TextBlock Text="Параметры приложения" FontSize="19" FontWeight="SemiBold" Margin="0,0,0,4" />
                     <TextBlock Text="Внешний вид, автозапуск и работа виртуального диска"
-                               FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,16" />
+                               FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,16" TextWrapping="Wrap" />
 
                     <Border Style="{StaticResource SectionCardStyle}">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="210" />
+                                <ColumnDefinition Width="200" />
                             </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                <TextBlock Text="Тема оформления" FontSize="13.5" FontWeight="SemiBold" />
-                                <TextBlock Text="Единая с веб-порталом тёмная или светлая палитра" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" />
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="Тема оформления" FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Text="Единая с веб-порталом тёмная или светлая палитра" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
                             </StackPanel>
-                            <ComboBox x:Name="ThemeCombo" Grid.Column="1" Style="{StaticResource ThemedComboBoxStyle}" SelectionChanged="OnThemeChanged">
+                            <ComboBox x:Name="ThemeCombo" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource ThemedComboBoxStyle}" SelectionChanged="OnThemeChanged">
                                 <ComboBoxItem Content="Тёмная (AetherShell)" />
                                 <ComboBoxItem Content="Светлая (AuraBrowser)" />
                                 <ComboBoxItem Content="Как в системе" />
@@ -299,8 +294,8 @@
                             <CheckBox x:Name="StartupToggle" Style="{StaticResource ModernToggleStyle}"
                                       Checked="OnBehaviorSettingChanged" Unchecked="OnBehaviorSettingChanged" Margin="0,0,0,14">
                                 <StackPanel>
-                                    <TextBlock Text="Запускать вместе с Windows" FontSize="13.5" FontWeight="SemiBold" />
-                                    <TextBlock Text="Тихий запуск в системном трее при входе в систему" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" />
+                                    <TextBlock Text="Запускать вместе с Windows" FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock Text="Тихий запуск в системном трее при входе в систему" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
                             </CheckBox>
 
@@ -309,8 +304,18 @@
                             <CheckBox x:Name="AutoConnectToggle" Style="{StaticResource ModernToggleStyle}"
                                       Checked="OnBehaviorSettingChanged" Unchecked="OnBehaviorSettingChanged" Margin="0,0,0,14">
                                 <StackPanel>
-                                    <TextBlock Text="Подключать диск автоматически" FontSize="13.5" FontWeight="SemiBold" />
-                                    <TextBlock Text="Монтировать сетевой диск сразу при запуске AuraCloud" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" />
+                                    <TextBlock Text="Подключать диск автоматически" FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock Text="Монтировать сетевой диск сразу при запуске AuraCloud" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </CheckBox>
+
+                            <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,14" />
+
+                            <CheckBox x:Name="PreferLanToggle" Style="{StaticResource ModernToggleStyle}"
+                                      Checked="OnBehaviorSettingChanged" Unchecked="OnBehaviorSettingChanged" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="Автоматически работать через локальную сеть (LAN)" FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock Text="Если ПК в одной сети с сервером — трафик пойдёт напрямую минуя интернет" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
                             </CheckBox>
 
@@ -319,13 +324,13 @@
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="210" />
+                                    <ColumnDefinition Width="200" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                    <TextBlock Text="Режим кэша VFS (rclone)" FontSize="13.5" FontWeight="SemiBold" />
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="Режим кэша VFS (rclone)" FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap" />
                                     <TextBlock Text="«writes» экономит место, «full» ускоряет повторное чтение видео" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
-                                <ComboBox x:Name="VfsModeCombo" Grid.Column="1" Style="{StaticResource ThemedComboBoxStyle}" SelectionChanged="OnVfsModeChanged">
+                                <ComboBox x:Name="VfsModeCombo" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource ThemedComboBoxStyle}" SelectionChanged="OnVfsModeChanged">
                                     <ComboBoxItem Content="writes (рекомендуется)" />
                                     <ComboBoxItem Content="full (полный кэш)" />
                                 </ComboBox>
@@ -338,7 +343,7 @@
                 <StackPanel x:Name="PanelUpdates" Visibility="Collapsed">
                     <TextBlock Text="Обновления клиента" FontSize="19" FontWeight="SemiBold" Margin="0,0,0,4" />
                     <TextBlock Text="Проверка и установка подписанных релизов с GitHub (Ed25519 + SHA-256)"
-                               FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,16" />
+                               FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,16" TextWrapping="Wrap" />
 
                     <Border Style="{StaticResource SectionCardStyle}">
                         <StackPanel>

@@ -24,6 +24,7 @@ export function AdminUsersView({
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<{
     mode: "create" | "edit";
+    originalUsername: string;
     username: string;
     password: string;
     homeDir: string;
@@ -54,6 +55,7 @@ export function AdminUsersView({
   const openCreate = () => {
     setEditing({
       mode: "create",
+      originalUsername: "",
       username: "",
       password: "",
       homeDir: "",
@@ -68,6 +70,7 @@ export function AdminUsersView({
   const openEdit = (u: AdminUserDto) => {
     setEditing({
       mode: "edit",
+      originalUsername: u.username,
       username: u.username,
       password: "",
       homeDir: u.homeDir,
@@ -94,7 +97,8 @@ export function AdminUsersView({
         });
         notify(`Пользователь «${editing.username}» создан`);
       } else {
-        await api.adminUpdateUser(editing.username, {
+        await api.adminUpdateUser(editing.originalUsername, {
+          newUsername: editing.username.trim() !== editing.originalUsername ? editing.username.trim() : undefined,
           status: editing.status,
           password: editing.password || undefined,
           homeDir: editing.homeDir || undefined,
@@ -103,7 +107,7 @@ export function AdminUsersView({
           isPortalAdmin: editing.isPortalAdmin,
           description: editing.description || undefined
         });
-        notify(`Профиль «${editing.username}» обновлён`);
+        notify(`Профиль «${editing.username.trim()}» обновлён`);
       }
       setEditing(null);
       await load();
@@ -228,18 +232,16 @@ export function AdminUsersView({
             </div>
 
             <div className="modal-body">
-              {editing.mode === "create" && (
-                <div className="field-group">
-                  <label className="field-label">Логин</label>
-                  <input
-                    className="input"
-                    autoFocus
-                    value={editing.username}
-                    onChange={(e) => setEditing({ ...editing, username: e.target.value })}
-                    placeholder="Например: family"
-                  />
-                </div>
-              )}
+              <div className="field-group">
+                <label className="field-label">Логин</label>
+                <input
+                  className="input"
+                  autoFocus={editing.mode === "create"}
+                  value={editing.username}
+                  onChange={(e) => setEditing({ ...editing, username: e.target.value })}
+                  placeholder="Например: family"
+                />
+              </div>
 
               <div className="field-group">
                 <label className="field-label">

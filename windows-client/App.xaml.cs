@@ -30,20 +30,24 @@ public partial class App : System.Windows.Application
     {
         base.OnStartup(e);
 
-        _instanceMutex = new Mutex(true, MutexName, out var createdNew);
-        if (!createdNew)
+        var noMutex = e.Args.Contains("--no-mutex");
+        if (!noMutex)
         {
-            if (EventWaitHandle.TryOpenExisting(ShowEventName, out var existingEvent))
+            _instanceMutex = new Mutex(true, MutexName, out var createdNew);
+            if (!createdNew)
             {
-                existingEvent.Set();
-                existingEvent.Dispose();
+                if (EventWaitHandle.TryOpenExisting(ShowEventName, out var existingEvent))
+                {
+                    existingEvent.Set();
+                    existingEvent.Dispose();
+                }
+                Shutdown();
+                return;
             }
-            Shutdown();
-            return;
-        }
 
-        _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
-        StartShowWindowListener();
+            _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
+            StartShowWindowListener();
+        }
 
         SessionEnding += (_, _) => PerformCleanShutdown();
 
@@ -61,7 +65,7 @@ public partial class App : System.Windows.Application
         }
 
         var password = _store.LoadPassword();
-        if (settings.AutoConnectOnStart && !string.IsNullOrWhiteSpace(settings.Username) && !string.IsNullOrWhiteSpace(password))
+        if (!noMutex && settings.AutoConnectOnStart && !string.IsNullOrWhiteSpace(settings.Username) && !string.IsNullOrWhiteSpace(password))
         {
             try
             {
@@ -199,9 +203,10 @@ public partial class App : System.Windows.Application
         });
     }
 
-    private void OpenWebPortal()
+    private async void OpenWebPortal()
     {
-        var url = _store.LoadSettings().CloudApiUrl;
+        var settings = _store.LoadSettings();
+        var url = await RcloneMountService.ResolveEffectiveApiUrlAsync(settings);
         if (string.IsNullOrWhiteSpace(url))
         {
             ShowMainWindow();

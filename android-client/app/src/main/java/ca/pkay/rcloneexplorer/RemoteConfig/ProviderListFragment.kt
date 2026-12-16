@@ -112,39 +112,62 @@ class ProviderListFragment(private var mPreselection: String? = "sftp") : Fragme
                 setText(clipText.trim())
             }
         }
-        val container = android.widget.FrameLayout(ctx).apply {
+        val radioGroup = android.widget.RadioGroup(ctx).apply {
+            val padTop = (12 * resources.displayMetrics.density).toInt()
+            setPadding(0, padTop, 0, 0)
+            listOf(
+                0 to "SFTP (через интернет)",
+                1 to "SFTP (локальная сеть LAN)",
+                2 to "WebDAV (HTTPS)"
+            ).forEach { (id, label) ->
+                addView(android.widget.RadioButton(ctx).apply {
+                    this.id = id
+                    text = label
+                })
+            }
+            check(0)
+        }
+        val container = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
             val pad = (16 * resources.displayMetrics.density).toInt()
             setPadding(pad, pad / 2, pad, 0)
             addView(input)
+            addView(radioGroup)
         }
         androidx.appcompat.app.AlertDialog.Builder(ctx)
             .setTitle("Импорт профиля AuraCloud")
             .setMessage("Вставьте ссылку auracloud:// из веб-портала")
             .setView(container)
-            .setPositiveButton("SFTP (рекомендуется)") { _, _ ->
-                applyLink(input.text?.toString().orEmpty(), preferWebDav = false)
-            }
-            .setNeutralButton("WebDAV (HTTPS)") { _, _ ->
-                applyLink(input.text?.toString().orEmpty(), preferWebDav = true)
+            .setPositiveButton("Импортировать") { _, _ ->
+                val mode = when (radioGroup.checkedRadioButtonId) {
+                    1 -> "lan"
+                    2 -> "webdav"
+                    else -> "sftp"
+                }
+                applyLink(input.text?.toString().orEmpty(), mode = mode)
             }
             .setNegativeButton("Отмена", null)
             .show()
     }
 
-    private fun applyLink(raw: String, preferWebDav: Boolean) {
+    private fun applyLink(raw: String, mode: String) {
         val parsed = RemoteConfig.parseAuraConnectInput(raw)
         if (parsed == null) {
             android.widget.Toast.makeText(context, "Неверный формат ссылки auracloud://", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
-        val (providerName, map) = if (preferWebDav && !parsed["webdav"].isNullOrBlank()) {
-            "webdav" to hashMapOf(
+        val (providerName, map) = when (mode) {
+            "webdav" -> "webdav" to hashMapOf(
                 "url" to (parsed["webdav"] ?: ""),
                 "vendor" to "other",
                 "user" to (parsed["user"] ?: "")
             )
-        } else {
-            "sftp" to hashMapOf(
+            "lan" -> "sftp" to hashMapOf(
+                "host" to (parsed["lan"]?.takeIf { it.isNotBlank() } ?: parsed["sftp"] ?: ""),
+                "port" to (parsed["port"] ?: "2022"),
+                "user" to (parsed["user"] ?: "")
+            )
+            else -> "sftp" to hashMapOf(
                 "host" to (parsed["sftp"] ?: ""),
                 "port" to (parsed["port"] ?: "2022"),
                 "user" to (parsed["user"] ?: "")
