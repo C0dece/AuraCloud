@@ -1,0 +1,542 @@
+using System.Diagnostics;
+using System.IO;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Security.Principal;
+using System.ServiceProcess;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using AuraCloud.Models;
+using Microsoft.Win32;
+using Org.BouncyCastle.Crypto.Parameters;
+using Org.BouncyCastle.Crypto.Signers;
+using Org.BouncyCastle.OpenSsl;
+
+namespace AuraCloud.ServerManager.Services;
+
+public sealed class LocalServerConfig
+{
+    [JsonPropertyName("listenUrl")] public string ListenUrl { get; set; } = "http://127.0.0.1:18090";
+    [JsonPropertyName("publicWebUrl")] public string PublicWebUrl { get; set; } = "";
+    [JsonPropertyName("publicWebDavUrl")] public string PublicWebDavUrl { get; set; } = "";
+    [JsonPropertyName("publicSftpHost")] public string PublicSftpHost { get; set; } = "";
+    [JsonPropertyName("publicSftpPort")] public int PublicSftpPort { get; set; } = 2022;
+    [JsonPropertyName("sftpGoApiUrl")] public string SftpGoApiUrl { get; set; } = "http://127.0.0.1:18080";
+    [JsonPropertyName("sftpGoAdminUsername")] public string SftpGoAdminUsername { get; set; } = "";
+    [JsonPropertyName("sftpGoAdminPassword")] public string SftpGoAdminPassword { get; set; } = "";
+    [JsonPropertyName("storageRoot")] public string StorageRoot { get; set; } = @"D:\Storage";
+    [JsonPropertyName("adminUsers")] public List<string> AdminUsers { get; set; } = new();
+    [JsonPropertyName("githubRepo")] public string GithubRepo { get; set; } = "C0dece/AuraCloud";
+    [JsonPropertyName("updateChannel")] public string UpdateChannel { get; set; } = "stable";
+    [JsonPropertyName("serviceName")] public string ServiceName { get; set; } = "AuraCloudServer";
+}
+
+public sealed record ServiceStateItem(string Name, string DisplayName, string StatusText, bool IsRunning, bool CanControl);
+public sealed record ActiveConnItem(string Username, string Protocol, string RemoteAddr, string Duration);
+public sealed record DefenderBanItem(string Ip, int Score);
+public sealed record ServerUserItem(string Username, int Status, string HomeDir, string PermissionsLabel, string QuotaLabel, bool IsPortalAdmin);
+
+public sealed class MonitorSnapshot
+{
+    public DateTime UpdatedAt { get; init; } = DateTime.Now;
+    public bool PortalHealthy { get; init; }
+    public bool SftpGoHealthy { get; init; }
+    public bool CaddyRunning { get; init; }
+    public string ServerVersion { get; init; } = "—";
+    public List<ServiceStateItem> Services { get; init; } = new();
+    public long DiskTotalBytes { get; init; }
+    public long DiskFreeBytes { get; init; }
+    public List<ActiveConnItem> Connections { get; init; } = new();
+    public List<DefenderBanItem> DefenderBans { get; init; } = new();
+    public List<ServerUserItem> Users { get; init; } = new();
+    public string LogTail { get; init; } = "";
+    public string? Warning { get; init; }
+}
+
+public sealed class UiPrefs
+{
+    public ThemePreference Theme { get; set; } = ThemePreference.Dark;
+}
+
+public sealed class ServerMonitorService : IDisposable
+{
+    private const string RunRegPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string RunRegName = "AuraCloudServerUI";
+
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(5) };
+    private string? _adminJwt;
+    private DateTimeOffset _jwtExp = DateTimeOffset.MinValue;
+
+    public string ConfigPath { get; }
+    public LocalServerConfig Config { get; private set; }
+
+    public ServerMonitorService(string? configOverride = null)
+    {
+        ConfigPath = ResolveConfigPath(configOverride);
+        Config = LoadConfig(ConfigPath);
+    }
+
+    public static bool IsElevated()
+    {
+        using var id = WindowsIdentity.GetCurrent();
+        return new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator);
+    }
+
+    public static bool IsStartupEnabled()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(RunRegPath, false);
+        return key?.GetValue(RunRegName) is string s && !string.IsNullOrWhiteSpace(s);
+    }
+
+    public static void SetStartupEnabled(bool enabled)
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(RunRegPath, true)
+            ?? Registry.CurrentUser.CreateSubKey(RunRegPath, true);
+        if (enabled)
+        {
+            var exe = Environment.ProcessPath ?? AppContext.BaseDirectory;
+            key.SetValue(RunRegName, $"\"{exe}\" --minimized");
+        }
+        else
+        {
+            key.DeleteValue(RunRegName, false);
+        }
+    }
+
+    public static UiPrefs LoadUiPrefs()
+    {
+        var path = GetUiPrefsPath();
+        try
+        {
+            if (File.Exists(path))
+                return JsonSerializer.Deserialize<UiPrefs>(File.ReadAllText(path)) ?? new UiPrefs();
+        }
+        catch { }
+        return new UiPrefs();
+    }
+
+    public static void SaveUiPrefs(UiPrefs prefs)
+    {
+        var path = GetUiPrefsPath();
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, JsonSerializer.Serialize(prefs, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private static string GetUiPrefsPath() =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AuraCloudServerUI", "prefs.json");
+
+    private static string ResolveConfigPath(string? explicitPath)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitPath) && File.Exists(explicitPath))
+            return Path.GetFullPath(explicitPath);
+
+        var env = Environment.GetEnvironmentVariable("AURACLOUD_SERVER_CONFIG");
+        if (!string.IsNullOrWhiteSpace(env) && File.Exists(env))
+            return Path.GetFullPath(env);
+
+        var candidates = new[]
+        {
+            Path.Combine(AppContext.BaseDirectory, "server.json"),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "server.json")),
+            @"C:\AuraCloud\server.json"
+        };
+        return candidates.FirstOrDefault(File.Exists) ?? candidates[0];
+    }
+
+    public void ReloadConfig() => Config = LoadConfig(ConfigPath);
+
+    private static LocalServerConfig LoadConfig(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                return JsonSerializer.Deserialize<LocalServerConfig>(File.ReadAllText(path, Encoding.UTF8)) ?? new LocalServerConfig();
+        }
+        catch { }
+        return new LocalServerConfig();
+    }
+
+    public async Task<MonitorSnapshot> CollectAsync(CancellationToken ct = default)
+    {
+        ReloadConfig();
+        string? warning = null;
+        var (services, caddyRunning, diskTotal, diskFree, logTail) = await Task.Run(() =>
+        {
+            var svcList = new List<ServiceStateItem>
+            {
+                InspectService(Config.ServiceName, "AuraCloud Portal (BFF + Web)"),
+                InspectService("SFTPGo", "SFTPGo Core (SFTP + WebDAV)")
+            };
+            var caddyUp = Process.GetProcessesByName("caddy").Length > 0;
+            svcList.Add(new ServiceStateItem("caddy", "Caddy HTTPS Proxy", caddyUp ? "Работает" : "Не запущен", caddyUp, false));
+
+            long dt = 0, df = 0;
+            try
+            {
+                var root = Path.GetPathRoot(Path.GetFullPath(Config.StorageRoot));
+                if (!string.IsNullOrEmpty(root))
+                {
+                    var di = new DriveInfo(root);
+                    if (di.IsReady) { dt = di.TotalSize; df = di.AvailableFreeSpace; }
+                }
+            }
+            catch { }
+
+            return (svcList, caddyUp, dt, df, ReadSftpGoLogTail());
+        }, ct);
+
+        bool portalHealthy = false;
+        string serverVersion = "—";
+        try
+        {
+            using var resp = await _http.GetAsync($"{Config.ListenUrl.TrimEnd('/')}/healthz", ct);
+            if (resp.IsSuccessStatusCode)
+            {
+                using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+                portalHealthy = true;
+                if (doc.RootElement.TryGetProperty("version", out var v))
+                    serverVersion = v.GetString() ?? "—";
+            }
+        }
+        catch { }
+
+        bool sftpGoHealthy = services.Any(s => s.Name == "SFTPGo" && s.IsRunning);
+
+        var conns = new List<ActiveConnItem>();
+        var bans = new List<DefenderBanItem>();
+        var users = new List<ServerUserItem>();
+
+        if (!string.IsNullOrWhiteSpace(Config.SftpGoAdminUsername) && !string.IsNullOrWhiteSpace(Config.SftpGoAdminPassword))
+        {
+            try
+            {
+                var jwt = await GetSftpGoJwtAsync(ct);
+                conns = await FetchConnectionsAsync(jwt, ct);
+                bans = await FetchBansAsync(jwt, ct);
+                users = await FetchUsersAsync(jwt, ct);
+                sftpGoHealthy = true;
+            }
+            catch (Exception ex)
+            {
+                warning = $"SFTPGo API: {ex.Message}";
+            }
+        }
+        else
+        {
+            warning = File.Exists(ConfigPath)
+                ? "В server.json не задан сервисный админ SFTPGo."
+                : $"Не найден файл конфигурации {ConfigPath}";
+        }
+
+        return new MonitorSnapshot
+        {
+            PortalHealthy = portalHealthy,
+            SftpGoHealthy = sftpGoHealthy,
+            CaddyRunning = caddyRunning,
+            ServerVersion = serverVersion,
+            Services = services,
+            DiskTotalBytes = diskTotal,
+            DiskFreeBytes = diskFree,
+            Connections = conns,
+            DefenderBans = bans,
+            Users = users,
+            LogTail = logTail,
+            Warning = warning
+        };
+    }
+
+    public async Task ControlServiceAsync(string serviceName, string action)
+    {
+        await Task.Run(() =>
+        {
+            using var sc = new ServiceController(serviceName);
+            switch (action)
+            {
+                case "start":
+                    if (sc.Status != ServiceControllerStatus.Running)
+                    {
+                        sc.Start();
+                        sc.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(20));
+                    }
+                    break;
+                case "stop":
+                    if (sc.Status != ServiceControllerStatus.Stopped)
+                    {
+                        sc.Stop();
+                        sc.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(20));
+                    }
+                    break;
+                case "restart":
+                    if (sc.Status != ServiceControllerStatus.Stopped)
+                    {
+                        sc.Stop();
+                        sc.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(20));
+                    }
+                    sc.Start();
+                    sc.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(20));
+                    break;
+            }
+        });
+    }
+
+    public async Task UnbanIpAsync(string ip, CancellationToken ct = default)
+    {
+        var jwt = await GetSftpGoJwtAsync(ct);
+        using var req = new HttpRequestMessage(HttpMethod.Delete, $"{Config.SftpGoApiUrl.TrimEnd('/')}/api/v2/defender/hosts/{Uri.EscapeDataString(ip)}");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        using var resp = await _http.SendAsync(req, ct);
+        resp.EnsureSuccessStatusCode();
+    }
+
+    public async Task ToggleUserStatusAsync(string username, int currentStatus, CancellationToken ct = default)
+    {
+        var jwt = await GetSftpGoJwtAsync(ct);
+        var baseUrl = Config.SftpGoApiUrl.TrimEnd('/');
+        using var getReq = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/api/v2/users/{Uri.EscapeDataString(username)}");
+        getReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        using var getResp = await _http.SendAsync(getReq, ct);
+        getResp.EnsureSuccessStatusCode();
+
+        var dict = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(await getResp.Content.ReadAsStringAsync(ct))!;
+        var newStatus = currentStatus == 1 ? 0 : 1;
+        using var statusDoc = JsonDocument.Parse(newStatus.ToString());
+        dict["status"] = statusDoc.RootElement.Clone();
+
+        using var putReq = new HttpRequestMessage(HttpMethod.Put, $"{baseUrl}/api/v2/users/{Uri.EscapeDataString(username)}");
+        putReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        putReq.Content = new StringContent(JsonSerializer.Serialize(dict), Encoding.UTF8, "application/json");
+        using var putResp = await _http.SendAsync(putReq, ct);
+        putResp.EnsureSuccessStatusCode();
+    }
+
+    public async Task<(bool UpdateAvailable, string Message, bool CanApply)> CheckServerUpdateAsync(string curVersion, CancellationToken ct = default)
+    {
+        var pemCandidates = new[]
+        {
+            Path.Combine(AppContext.BaseDirectory, "release-public.pem"),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "release-public.pem"))
+        };
+        var pemPath = pemCandidates.FirstOrDefault(File.Exists);
+        if (pemPath is null)
+            return (false, "Отсутствует release-public.pem рядом с сервером.", false);
+
+        var feed = $"https://github.com/{Config.GithubRepo}/releases/latest/download";
+        var manifest = await _http.GetByteArrayAsync($"{feed}/release.json", ct);
+        var sig = await _http.GetByteArrayAsync($"{feed}/release.sig", ct);
+        var pubPem = await File.ReadAllTextAsync(pemPath, ct);
+
+        if (!VerifyEd25519(manifest, sig, pubPem))
+            return (false, "Ошибка: подпись Ed25519 не прошла проверку.", false);
+
+        using var doc = JsonDocument.Parse(manifest);
+        if (!doc.RootElement.TryGetProperty("artifacts", out var arr))
+            return (false, "Пустой манифест release.json.", false);
+
+        var curClean = Version.TryParse(curVersion.TrimStart('v'), out var cv) ? cv : new Version(1, 0, 0);
+        foreach (var el in arr.EnumerateArray())
+        {
+            if (el.GetProperty("component").GetString() != "server") continue;
+            if (el.GetProperty("platform").GetString() != "windows") continue;
+            if (el.GetProperty("channel").GetString() != Config.UpdateChannel) continue;
+            var latestStr = el.GetProperty("version").GetString() ?? "1.0.0";
+            if (Version.TryParse(latestStr.TrimStart('v'), out var lv) && lv > curClean)
+            {
+                return (true, $"Доступно обновление сервера v{latestStr} (Ed25519 подтверждена).", true);
+            }
+        }
+        return (false, $"Установлена актуальная версия v{curClean.ToString(3)} (Ed25519 подтверждена).", false);
+    }
+
+    public (bool Started, string Message) TriggerServerUpdate()
+    {
+        var serverDir = Path.GetDirectoryName(ConfigPath) ?? AppContext.BaseDirectory;
+        var toolPath = Path.Combine(serverDir, "AuraCloud.ReleaseTool.exe");
+        var pubPath = Path.Combine(serverDir, "release-public.pem");
+        if (!File.Exists(toolPath) || !File.Exists(pubPath))
+            return (false, $"Не найден AuraCloud.ReleaseTool.exe в {serverDir}");
+
+        var tempDir = Path.Combine(Path.GetTempPath(), "auracloud-server-updater");
+        Directory.CreateDirectory(tempDir);
+        var tempTool = Path.Combine(tempDir, "AuraCloud.ReleaseTool.exe");
+        var tempPem = Path.Combine(tempDir, "release-public.pem");
+        File.Copy(toolPath, tempTool, true);
+        File.Copy(pubPath, tempPem, true);
+
+        var feed = $"https://github.com/{Config.GithubRepo}/releases/latest/download";
+        var args = $"apply-server --manifest \"{feed}/release.json\" --sig \"{feed}/release.sig\" --public-key \"{tempPem}\" --service \"{Config.ServiceName}\" --install-dir \"{serverDir.TrimEnd('\\')}\" --channel \"{Config.UpdateChannel}\" --health-url \"{Config.ListenUrl.TrimEnd('/')}/healthz\"";
+
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = tempTool,
+            Arguments = args,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = tempDir
+        });
+        return (true, "Запущено обновление службы сервера. Статус обновится автоматически.");
+    }
+
+    private static ServiceStateItem InspectService(string name, string display)
+    {
+        try
+        {
+            using var sc = new ServiceController(name);
+            var st = sc.Status;
+            var label = st switch
+            {
+                ServiceControllerStatus.Running => "Работает",
+                ServiceControllerStatus.Stopped => "Остановлена",
+                ServiceControllerStatus.StartPending => "Запускается",
+                ServiceControllerStatus.StopPending => "Останавливается",
+                _ => st.ToString()
+            };
+            return new ServiceStateItem(name, display, label, st == ServiceControllerStatus.Running, true);
+        }
+        catch
+        {
+            return new ServiceStateItem(name, display, "Не установлена", false, false);
+        }
+    }
+
+    private async Task<string> GetSftpGoJwtAsync(CancellationToken ct)
+    {
+        if (!string.IsNullOrEmpty(_adminJwt) && DateTimeOffset.UtcNow < _jwtExp)
+            return _adminJwt;
+
+        var basic = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{Config.SftpGoAdminUsername}:{Config.SftpGoAdminPassword}"));
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"{Config.SftpGoApiUrl.TrimEnd('/')}/api/v2/token");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Basic", basic);
+        using var resp = await _http.SendAsync(req, ct);
+        resp.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+        _adminJwt = doc.RootElement.GetProperty("access_token").GetString() ?? "";
+        _jwtExp = DateTimeOffset.UtcNow.AddMinutes(8);
+        return _adminJwt;
+    }
+
+    private async Task<List<ActiveConnItem>> FetchConnectionsAsync(string jwt, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"{Config.SftpGoApiUrl.TrimEnd('/')}/api/v2/connections");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        using var resp = await _http.SendAsync(req, ct);
+        resp.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+        var list = new List<ActiveConnItem>();
+        if (doc.RootElement.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var c in doc.RootElement.EnumerateArray())
+            {
+                var u = c.TryGetProperty("username", out var up) ? up.GetString() ?? "—" : "—";
+                var proto = c.TryGetProperty("protocol", out var pp) ? pp.GetString() ?? "—" : "—";
+                var addr = c.TryGetProperty("remote_addr", out var ap) ? ap.GetString() ?? "—" : "—";
+                var ms = c.TryGetProperty("connection_time", out var ctProp) && ctProp.TryGetInt64(out var t) ? t : 0;
+                var dur = ms > 0
+                    ? (DateTimeOffset.UtcNow - DateTimeOffset.FromUnixTimeMilliseconds(ms)).ToString(@"hh\:mm\:ss")
+                    : "—";
+                list.Add(new ActiveConnItem(u, proto, addr, dur));
+            }
+        }
+        return list;
+    }
+
+    private async Task<List<DefenderBanItem>> FetchBansAsync(string jwt, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"{Config.SftpGoApiUrl.TrimEnd('/')}/api/v2/defender/hosts");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        using var resp = await _http.SendAsync(req, ct);
+        if (!resp.IsSuccessStatusCode) return new();
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+        var list = new List<DefenderBanItem>();
+        if (doc.RootElement.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var b in doc.RootElement.EnumerateArray())
+            {
+                var ip = b.TryGetProperty("ip", out var ipP) ? ipP.GetString() : b.TryGetProperty("id", out var idP) ? idP.GetString() : null;
+                var sc = b.TryGetProperty("score", out var sP) && sP.TryGetInt32(out var sv) ? sv : 0;
+                if (!string.IsNullOrEmpty(ip)) list.Add(new DefenderBanItem(ip, sc));
+            }
+        }
+        return list;
+    }
+
+    private async Task<List<ServerUserItem>> FetchUsersAsync(string jwt, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"{Config.SftpGoApiUrl.TrimEnd('/')}/api/v2/users?limit=500");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        using var resp = await _http.SendAsync(req, ct);
+        resp.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+        var list = new List<ServerUserItem>();
+        if (doc.RootElement.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var u in doc.RootElement.EnumerateArray())
+            {
+                var uname = u.GetProperty("username").GetString() ?? "";
+                var status = u.TryGetProperty("status", out var st) ? st.GetInt32() : 1;
+                var home = u.TryGetProperty("home_dir", out var hd) ? hd.GetString() ?? "" : "";
+                var qs = u.TryGetProperty("quota_size", out var q) ? q.GetInt64() : 0;
+                var uqs = u.TryGetProperty("used_quota_size", out var uq) ? uq.GetInt64() : 0;
+                var perms = new List<string>();
+                if (u.TryGetProperty("permissions", out var po) && po.TryGetProperty("/", out var pa) && pa.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var p in pa.EnumerateArray())
+                        if (p.GetString() is string ps) perms.Add(ps);
+                }
+                var permLabel = perms.Contains("*") ? "Полный" : perms.Contains("upload") ? "Запись" : "Чтение";
+                var quotaLabel = qs > 0 ? $"{FormatBytes(uqs)} / {FormatBytes(qs)}" : $"{FormatBytes(uqs)} / Без лимита";
+                var isAdmin = Config.AdminUsers.Any(a => string.Equals(a, uname, StringComparison.OrdinalIgnoreCase));
+                list.Add(new ServerUserItem(uname, status, home, permLabel, quotaLabel, isAdmin));
+            }
+        }
+        return list;
+    }
+
+    private static string ReadSftpGoLogTail()
+    {
+        var logCandidates = new[] { @"C:\SFTPGo\sftpgo.log", @"C:\AuraCloud\auracloud.log" };
+        var path = logCandidates.FirstOrDefault(File.Exists);
+        if (path is null) return "Лог-файл C:\\SFTPGo\\sftpgo.log не найден.";
+
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var sr = new StreamReader(fs, Encoding.UTF8);
+            var lines = new Queue<string>(80);
+            while (sr.ReadLine() is string line)
+            {
+                if (lines.Count >= 80) lines.Dequeue();
+                lines.Enqueue(line);
+            }
+            return string.Join(Environment.NewLine, lines);
+        }
+        catch (Exception ex)
+        {
+            return $"Ошибка чтения лога: {ex.Message}";
+        }
+    }
+
+    private static bool VerifyEd25519(byte[] payload, byte[] sigBytesFile, string publicKeyPem)
+    {
+        var sig = Convert.FromBase64String(Encoding.ASCII.GetString(sigBytesFile).Trim());
+        using var sr = new StringReader(publicKeyPem);
+        var pub = new PemReader(sr).ReadObject() as Ed25519PublicKeyParameters;
+        if (pub is null) return false;
+        var v = new Ed25519Signer();
+        v.Init(false, pub);
+        v.BlockUpdate(payload, 0, payload.Length);
+        return v.VerifySignature(sig);
+    }
+
+    public static string FormatBytes(long bytes)
+    {
+        if (bytes <= 0) return "0 Б";
+        string[] u = ["Б", "КБ", "МБ", "ГБ", "ТБ"];
+        double val = bytes;
+        int i = 0;
+        while (val >= 1024 && i < u.Length - 1) { val /= 1024; i++; }
+        return $"{(val >= 10 || i == 0 ? val.ToString("0") : val.ToString("0.0"))} {u[i]}";
+    }
+
+    public void Dispose() => _http.Dispose();
+}

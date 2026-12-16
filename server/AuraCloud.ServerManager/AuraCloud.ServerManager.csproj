@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>AuraCloud.ServerManager</AssemblyName>
+    <RootNamespace>AuraCloud.ServerManager</RootNamespace>
+    <ApplicationIcon>..\..\windows-client\Assets\app.ico</ApplicationIcon>
+    <Version>1.0.0</Version>
+    <Product>AuraCloud Server Manager</Product>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.5.0" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="..\..\windows-client\Assets\app.ico" Link="Assets\app.ico" />
+    <Page Include="..\..\windows-client\Themes\DarkColors.xaml" Link="Themes\DarkColors.xaml" />
+    <Page Include="..\..\windows-client\Themes\LightColors.xaml" Link="Themes\LightColors.xaml" />
+    <Page Include="..\..\windows-client\Themes\Styles.xaml" Link="Themes\Styles.xaml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\windows-client\Services\ThemeService.cs" Link="Services\ThemeService.cs" />
+    <Compile Include="..\..\windows-client\Models\AppModels.cs" Link="Models\SharedThemeModel.cs" Condition="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\shared\release-public.pem" Link="release-public.pem" Condition="Exists('..\..\shared\release-public.pem')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+</Project>

@@ -53,8 +53,9 @@ jobs:
         shell: pwsh
         run: |
           $ver = "${{ needs.meta.outputs.version }}"
-          New-Item -ItemType Directory -Force -Path dist/server, dist/tool | Out-Null
+          New-Item -ItemType Directory -Force -Path dist/server, dist/server/ui, dist/tool | Out-Null
           dotnet publish server/AuraCloud.Server/AuraCloud.Server.csproj -c Release -r win-x64 --self-contained true -p:Version=$ver -o dist/server
+          dotnet publish server/AuraCloud.ServerManager/AuraCloud.ServerManager.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$ver -o dist/server/ui
           dotnet publish tools/AuraCloud.ReleaseTool/AuraCloud.ReleaseTool.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:Version=$ver -o dist/tool
           Copy-Item dist/tool/AuraCloud.ReleaseTool.exe -Destination dist/server/ -Force
           Set-Content -Path dist/server/VERSION -Value $ver -NoNewline

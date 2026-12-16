@@ -6,6 +6,7 @@
 ## Структура репозитория
 - `server/`
   - `server/AuraCloud.Server/` — ASP.NET Core (`.NET 8`) веб-портал и BFF поверх SFTPGo REST API + прямое управление файлами/превью/обновлениями.
+  - `server/AuraCloud.ServerManager/` — Windows WPF Tray UI-монитор для самого сервера (статус и управление службами `AuraCloudServer`/`SFTPGo`/`Caddy`, активные подключения, баны Defender, пользователи, логи и обновления).
   - `server/web/` — SPA-фронтенд на React + TypeScript + Vite (русский язык, тёмная тема AetherShell по умолчанию + светлая AuraBrowser).
 - `windows-client/` — WPF Tray-клиент (`.NET 8`, `rclone` + `WinFsp`).
 - `android-client/` — форк Round Sync (`org.auracloud.app`), `rclone` + `DocumentsProvider` (SAF) + обновления из GitHub Releases.
