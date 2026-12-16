@@ -181,10 +181,10 @@ public partial class MainWindow : Window
 
     private async void OnUnbanIpClick(object sender, RoutedEventArgs e)
     {
-        if (sender is not System.Windows.Controls.Button { Tag: string ip }) return;
+        if (sender is not System.Windows.Controls.Button { Tag: string idOrIp }) return;
         try
         {
-            await _monitor.UnbanIpAsync(ip);
+            await _monitor.UnbanIpAsync(idOrIp);
             await RefreshAsync();
         }
         catch (Exception ex)
@@ -194,9 +194,27 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void OnAddUserClick(object sender, RoutedEventArgs e)
+    {
+        UsersErrorBanner.Visibility = Visibility.Collapsed;
+        var dlg = new UserEditorWindow(_monitor, null, ThemeService.ResolveIsDark(_prefs.Theme)) { Owner = this };
+        if (dlg.ShowDialog() == true)
+            await RefreshAsync();
+    }
+
+    private async void OnEditUserClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button { Tag: ServerUserItem user }) return;
+        UsersErrorBanner.Visibility = Visibility.Collapsed;
+        var dlg = new UserEditorWindow(_monitor, user, ThemeService.ResolveIsDark(_prefs.Theme)) { Owner = this };
+        if (dlg.ShowDialog() == true)
+            await RefreshAsync();
+    }
+
     private async void OnToggleUserClick(object sender, RoutedEventArgs e)
     {
         if (sender is not System.Windows.Controls.Button { Tag: ServerUserItem user }) return;
+        UsersErrorBanner.Visibility = Visibility.Collapsed;
         try
         {
             await _monitor.ToggleUserStatusAsync(user.Username, user.Status);
@@ -204,8 +222,32 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            WarningBanner.Visibility = Visibility.Visible;
-            WarningBannerText.Text = ex.Message;
+            UsersErrorBanner.Visibility = Visibility.Visible;
+            UsersErrorText.Text = ex.Message;
+        }
+    }
+
+    private async void OnDeleteUserClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button { Tag: ServerUserItem user }) return;
+        UsersErrorBanner.Visibility = Visibility.Collapsed;
+        var res = System.Windows.MessageBox.Show(
+            this,
+            $"Удалить учётную запись «{user.Username}»? Файлы на диске не удаляются.",
+            "Подтверждение удаления",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+        if (res != MessageBoxResult.Yes) return;
+
+        try
+        {
+            await _monitor.DeleteUserAsync(user.Username);
+            await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            UsersErrorBanner.Visibility = Visibility.Visible;
+            UsersErrorText.Text = ex.Message;
         }
     }
 

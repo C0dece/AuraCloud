@@ -116,10 +116,64 @@ public sealed class SftpGoClient
         return doc.RootElement.Clone();
     }
 
+    public async Task<string?> ResolveCanonicalUsernameAsync(string inputUsername, CancellationToken ct)
+    {
+        var users = await ListUsersAsync(ct);
+        if (users.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var u in users.EnumerateArray())
+            {
+                if (u.TryGetProperty("username", out var un) &&
+                    string.Equals(un.GetString(), inputUsername, StringComparison.OrdinalIgnoreCase))
+                {
+                    return un.GetString();
+                }
+            }
+        }
+        return null;
+    }
+
+    public async Task<bool> IsIpBannedAsync(string clientIp, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(clientIp)) return false;
+        var hosts = await GetDefenderHostsAsync(ct);
+        if (hosts.ValueKind != JsonValueKind.Array) return false;
+        foreach (var h in hosts.EnumerateArray())
+        {
+            if (h.TryGetProperty("ip", out var ipP) &&
+                string.Equals(ipP.GetString(), clientIp, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public async Task<bool> UnbanDefenderHostAsync(string hostIdOrIp, CancellationToken ct)
     {
         var jwt = await GetAdminJwtAsync(ct);
-        using var req = new HttpRequestMessage(HttpMethod.Delete, $"/api/v2/defender/hosts/{Uri.EscapeDataString(hostIdOrIp)}");
+        var targetId = hostIdOrIp.Trim();
+        if (targetId.Contains('.') || targetId.Contains(':'))
+        {
+            var hosts = await GetDefenderHostsAsync(ct);
+            string? matchedId = null;
+            if (hosts.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var h in hosts.EnumerateArray())
+                {
+                    if (h.TryGetProperty("ip", out var ipP) &&
+                        string.Equals(ipP.GetString(), targetId, StringComparison.OrdinalIgnoreCase) &&
+                        h.TryGetProperty("id", out var idP))
+                    {
+                        matchedId = idP.GetString();
+                        break;
+                    }
+                }
+            }
+            targetId = matchedId ?? Convert.ToHexString(Encoding.ASCII.GetBytes(targetId)).ToLowerInvariant();
+        }
+
+        using var req = new HttpRequestMessage(HttpMethod.Delete, $"/api/v2/defender/hosts/{Uri.EscapeDataString(targetId)}");
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
         using var resp = await _http.SendAsync(req, ct);
         return resp.IsSuccessStatusCode;

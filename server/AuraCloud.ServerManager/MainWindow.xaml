@@ -2,10 +2,11 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="AuraCloud Server — Панель управления"
-        Width="800"
-        Height="580"
-        MinWidth="740"
-        MinHeight="520"
+        Width="860"
+        Height="600"
+        MinWidth="760"
+        MinHeight="500"
+        ResizeMode="CanResize"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource BgAppBrush}"
         Foreground="{DynamicResource TextPrimaryBrush}"
@@ -14,7 +15,7 @@
 
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="204" />
+            <ColumnDefinition Width="192" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
@@ -37,7 +38,6 @@
                     </StackPanel>
                 </StackPanel>
 
-                <!-- Footer Status -->
                 <StackPanel DockPanel.Dock="Bottom" Margin="4,12,4,0">
                     <Border Background="{DynamicResource BgSurfaceBrush}"
                             BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
@@ -46,10 +46,10 @@
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Ellipse x:Name="SidebarDot" Width="8" Height="8" Fill="{DynamicResource WarningBrush}" Margin="0,0,8,0" />
                                 <TextBlock x:Name="SidebarStatusText" Text="Проверка..." FontSize="12" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                                           Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                             <TextBlock x:Name="SidebarSubText" Text="Опрос каждые 4 с" FontSize="11"
-                                       Foreground="{DynamicResource TextMutedBrush}" Margin="0,4,0,0" />
+                                       Foreground="{DynamicResource TextMutedBrush}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -72,30 +72,38 @@
         </Border>
 
         <!-- Content -->
-        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="24,20">
+        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="24,20">
             <Grid>
                 <!-- PANEL 1: OVERVIEW -->
                 <StackPanel x:Name="PanelOverview" Visibility="Visible">
-                    <DockPanel Margin="0,0,0,14">
-                        <StackPanel DockPanel.Dock="Left">
+                    <Grid Margin="0,0,0,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Margin="0,0,12,0" VerticalAlignment="Center">
                             <TextBlock Text="Состояние сервера" FontSize="19" FontWeight="SemiBold" />
-                            <TextBlock x:Name="OverviewSubtitle" Text="Контроль служб, адреса доступа и свободное место"
-                                       FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" />
+                            <TextBlock Text="Службы портала, хранилище файлов и веб-шлюз HTTPS"
+                                       FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
                         </StackPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                             <Button Style="{StaticResource SecondaryButtonStyle}" Content="Обновить" Click="OnManualRefreshClick" Margin="0,0,8,0" />
                             <Button Style="{StaticResource PrimaryButtonStyle}" Content="Веб-портал" Click="OnOpenWebClick" />
                         </StackPanel>
-                    </DockPanel>
+                    </Grid>
 
                     <Border x:Name="ElevationBanner" Visibility="Collapsed" Background="{DynamicResource WarningBgBrush}"
                             CornerRadius="8" Padding="12,10" Margin="0,0,0,12">
-                        <DockPanel>
-                            <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButtonStyle}" Height="30" Padding="10,0"
-                                    Content="Права администратора" Click="OnElevateClick" />
-                            <TextBlock Text="Запущено без прав администратора — управление службами Windows ограничено."
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="Запущено без прав администратора — управление службами Windows ограничено."
                                        Foreground="{DynamicResource WarningBrush}" FontSize="12.5" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
-                        </DockPanel>
+                            <Button Grid.Column="1" Style="{StaticResource SecondaryButtonStyle}" Height="30" Padding="12,0"
+                                    Content="Права администратора" Click="OnElevateClick" />
+                        </Grid>
                     </Border>
 
                     <Border x:Name="WarningBanner" Visibility="Collapsed" Background="{DynamicResource DangerBgBrush}"
@@ -106,7 +114,7 @@
                     <!-- Services Card -->
                     <Border Style="{StaticResource SectionCardStyle}">
                         <StackPanel>
-                            <TextBlock Text="Службы и процессы" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
+                            <TextBlock Text="Службы и компоненты" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
                             <ItemsControl x:Name="ServicesList">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -117,11 +125,11 @@
                                                     <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
-                                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding DisplayName}" FontSize="13.5" FontWeight="SemiBold" />
-                                                    <TextBlock Text="{Binding Name}" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" />
+                                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                    <TextBlock Text="{Binding DisplayName}" FontSize="13.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Name}" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis" />
                                                 </StackPanel>
-                                                <Border Grid.Column="1" CornerRadius="9999" Padding="10,4" Margin="12,0" VerticalAlignment="Center"
+                                                <Border Grid.Column="1" CornerRadius="9999" Padding="10,4" Margin="8,0" VerticalAlignment="Center"
                                                         Background="{DynamicResource BgElevatedBrush}">
                                                     <TextBlock Text="{Binding StatusText}" FontSize="12" FontWeight="SemiBold"
                                                                Foreground="{DynamicResource TextPrimaryBrush}" />
@@ -158,10 +166,10 @@
                             <ProgressBar x:Name="DiskProgress" Height="6" Minimum="0" Maximum="100" Value="0"
                                          Foreground="{DynamicResource AccentBrush}" Background="{DynamicResource BgInputBrush}"
                                          BorderThickness="0" Margin="0,0,0,8" />
-                            <TextBlock x:Name="DiskUsageText" Text="Загрузка данных о диске..." FontSize="12.5" Margin="0,0,0,12" />
+                            <TextBlock x:Name="DiskUsageText" Text="Загрузка данных о диске..." FontSize="12.5" Margin="0,0,0,12" TextWrapping="Wrap" />
                             <Grid>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="100" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <Grid.RowDefinitions>
@@ -169,12 +177,12 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
-                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Веб-портал:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,12,4" />
-                                <TextBlock x:Name="EndpointWebText" Grid.Row="0" Grid.Column="1" FontWeight="Medium" Margin="0,0,0,4" />
-                                <TextBlock Grid.Row="1" Grid.Column="0" Text="WebDAV:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,12,4" />
-                                <TextBlock x:Name="EndpointDavText" Grid.Row="1" Grid.Column="1" FontWeight="Medium" Margin="0,0,0,4" />
-                                <TextBlock Grid.Row="2" Grid.Column="0" Text="SFTP:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,12,0" />
-                                <TextBlock x:Name="EndpointSftpText" Grid.Row="2" Grid.Column="1" FontWeight="Medium" />
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Веб-портал:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,8,4" />
+                                <TextBlock x:Name="EndpointWebText" Grid.Row="0" Grid.Column="1" FontWeight="Medium" Margin="0,0,0,4" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="WebDAV:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,8,4" />
+                                <TextBlock x:Name="EndpointDavText" Grid.Row="1" Grid.Column="1" FontWeight="Medium" Margin="0,0,0,4" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="SFTP:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,8,0" />
+                                <TextBlock x:Name="EndpointSftpText" Grid.Row="2" Grid.Column="1" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
                             </Grid>
                         </StackPanel>
                     </Border>
@@ -182,7 +190,9 @@
 
                 <!-- PANEL 2: CONNECTIONS & DEFENDER -->
                 <StackPanel x:Name="PanelConnections" Visibility="Collapsed">
-                    <TextBlock Text="Подключения и Defender" FontSize="19" FontWeight="SemiBold" Margin="0,0,0,14" />
+                    <TextBlock Text="Подключения и защита (Defender)" FontSize="19" FontWeight="SemiBold" Margin="0,0,0,4" />
+                    <TextBlock Text="Defender автоматически временно блокирует IP после нескольких неверных попыток входа или опечаток в логине."
+                               FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14" TextWrapping="Wrap" />
 
                     <Border Style="{StaticResource SectionCardStyle}">
                         <StackPanel>
@@ -194,14 +204,14 @@
                                         <Border BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0" Padding="0,8">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="140" />
-                                                    <ColumnDefinition Width="90" />
-                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="1.2*" />
+                                                    <ColumnDefinition Width="80" />
+                                                    <ColumnDefinition Width="1.5*" />
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0" Text="{Binding Username}" FontWeight="SemiBold" />
-                                                <TextBlock Grid.Column="1" Text="{Binding Protocol}" Foreground="{DynamicResource AccentBrush}" />
-                                                <TextBlock Grid.Column="2" Text="{Binding RemoteAddr}" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                                <TextBlock Grid.Column="0" Text="{Binding Username}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Protocol}" Foreground="{DynamicResource AccentBrush}" Margin="0,0,8,0" />
+                                                <TextBlock Grid.Column="2" Text="{Binding RemoteAddr}" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
                                                 <TextBlock Grid.Column="3" Text="{Binding Duration}" Foreground="{DynamicResource TextMutedBrush}" />
                                             </Grid>
                                         </Border>
@@ -213,20 +223,24 @@
 
                     <Border Style="{StaticResource SectionCardStyle}" Margin="0">
                         <StackPanel>
-                            <TextBlock x:Name="BansHeader" Text="Заблокированные IP (Defender: 0)" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
+                            <TextBlock x:Name="BansHeader" Text="Заблокированные IP (0)" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
                             <TextBlock x:Name="NoBansText" Text="Заблокированных адресов нет." Foreground="{DynamicResource SuccessBrush}" />
                             <ItemsControl x:Name="BansList">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Border BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0" Padding="0,8">
-                                            <DockPanel>
-                                                <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButtonStyle}" Height="28" Padding="10,0" FontSize="12"
-                                                        Content="Разблокировать" Tag="{Binding Ip}" Click="OnUnbanIpClick" />
-                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                                                     <TextBlock Text="{Binding Ip}" FontWeight="SemiBold" Margin="0,0,14,0" />
-                                                    <TextBlock Text="{Binding Score, StringFormat='Баллы: {0}'}" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                                    <TextBlock Text="{Binding Score, StringFormat='Нарушений: {0}'}" Foreground="{DynamicResource TextSecondaryBrush}" />
                                                 </StackPanel>
-                                            </DockPanel>
+                                                <Button Grid.Column="1" Style="{StaticResource SecondaryButtonStyle}" Height="28" Padding="12,0" FontSize="12"
+                                                        Content="Разблокировать" Tag="{Binding Id}" Click="OnUnbanIpClick" />
+                                            </Grid>
                                         </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
@@ -242,14 +256,19 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                        <StackPanel Grid.Column="0" Margin="0,0,12,0" VerticalAlignment="Center">
                             <TextBlock Text="Пользователи сервера" FontSize="19" FontWeight="SemiBold" />
-                            <TextBlock Text="Быстрое включение/блокировка; создание и права доступны в веб-портале"
+                            <TextBlock Text="Полное управление учётными записями, паролями, правами и квотами"
                                        FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
                         </StackPanel>
-                        <Button Grid.Column="1" Style="{StaticResource SecondaryButtonStyle}" VerticalAlignment="Center"
-                                Content="Открыть в веб-портале" Click="OnOpenWebClick" />
+                        <Button Grid.Column="1" Style="{StaticResource PrimaryButtonStyle}" VerticalAlignment="Center"
+                                Content="Добавить пользователя" Click="OnAddUserClick" />
                     </Grid>
+
+                    <Border x:Name="UsersErrorBanner" Visibility="Collapsed" Background="{DynamicResource DangerBgBrush}"
+                            CornerRadius="8" Padding="12,10" Margin="0,0,0,12">
+                        <TextBlock x:Name="UsersErrorText" Foreground="{DynamicResource DangerBrush}" FontSize="12.5" TextWrapping="Wrap" />
+                    </Border>
 
                     <Border Style="{StaticResource SectionCardStyle}" Margin="0">
                         <ItemsControl x:Name="UsersList">
@@ -259,11 +278,9 @@
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="90" />
-                                                <ColumnDefinition Width="150" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0">
+                                            <StackPanel Grid.Column="0" Margin="0,0,12,0" VerticalAlignment="Center">
                                                 <StackPanel Orientation="Horizontal">
                                                     <TextBlock Text="{Binding Username}" FontWeight="SemiBold" FontSize="13.5" />
                                                     <Border Visibility="{Binding IsPortalAdmin, Converter={StaticResource BoolToVis}}"
@@ -271,16 +288,27 @@
                                                         <TextBlock Text="Админ" FontSize="11" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" />
                                                     </Border>
                                                 </StackPanel>
-                                                <TextBlock Text="{Binding HomeDir}" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0" />
+                                                <TextBlock FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis">
+                                                    <Run Text="{Binding PermissionsLabel, Mode=OneWay}" />
+                                                    <Run Text=" • " />
+                                                    <Run Text="{Binding QuotaLabel, Mode=OneWay}" />
+                                                </TextBlock>
+                                                <TextBlock Text="{Binding HomeDir}" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}"
+                                                           Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
                                             </StackPanel>
-                                            <TextBlock Grid.Column="1" Text="{Binding PermissionsLabel}" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
-                                            <TextBlock Grid.Column="2" Text="{Binding QuotaLabel}" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
-                                            <Button Grid.Column="3" Style="{StaticResource SecondaryButtonStyle}" Height="30" Padding="10,0" FontSize="12"
-                                                    Tag="{Binding}" Click="OnToggleUserClick">
-                                                <Button.Content>
-                                                    <TextBlock Text="{Binding Status, Converter={StaticResource StatusBtnLabel}}" />
-                                                </Button.Content>
-                                            </Button>
+
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button Style="{StaticResource SecondaryButtonStyle}" Height="30" Padding="10,0" FontSize="12"
+                                                        Content="Изменить" Tag="{Binding}" Click="OnEditUserClick" Margin="0,0,6,0" />
+                                                <Button Style="{StaticResource SecondaryButtonStyle}" Height="30" Padding="10,0" FontSize="12"
+                                                        Tag="{Binding}" Click="OnToggleUserClick" Margin="0,0,6,0">
+                                                    <Button.Content>
+                                                        <TextBlock Text="{Binding Status, Converter={StaticResource StatusBtnLabel}}" />
+                                                    </Button.Content>
+                                                </Button>
+                                                <Button Style="{StaticResource DangerButtonStyle}" Height="30" Padding="10,0" FontSize="12"
+                                                        Content="Удалить" Tag="{Binding}" Click="OnDeleteUserClick" />
+                                            </StackPanel>
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
@@ -295,23 +323,28 @@
 
                     <Border Style="{StaticResource SectionCardStyle}">
                         <StackPanel>
-                            <DockPanel Margin="0,0,0,10">
-                                <StackPanel DockPanel.Dock="Left">
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,12,0" VerticalAlignment="Center">
                                     <TextBlock x:Name="ServerUpdateVerText" Text="Версия сервера: —" FontSize="14" FontWeight="SemiBold" />
-                                    <TextBlock x:Name="ServerUpdateMsgText" Text="Подпись релизов Ed25519 + SHA-256" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" />
+                                    <TextBlock x:Name="ServerUpdateMsgText" Text="Подпись релизов Ed25519 + SHA-256" FontSize="12"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                     <Button x:Name="CheckServerUpdateBtn" Style="{StaticResource SecondaryButtonStyle}" Content="Проверить" Click="OnCheckUpdateClick" Margin="0,0,8,0" />
                                     <Button x:Name="ApplyServerUpdateBtn" Visibility="Collapsed" Style="{StaticResource PrimaryButtonStyle}" Content="Установить" Click="OnApplyUpdateClick" />
                                 </StackPanel>
-                            </DockPanel>
+                            </Grid>
                             <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,4,0,12" />
                             <Grid Margin="0,0,0,10">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="200" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="Тема панели сервера" VerticalAlignment="Center" FontWeight="Medium" />
+                                <TextBlock Grid.Column="0" Text="Тема панели сервера" VerticalAlignment="Center" FontWeight="Medium" Margin="0,0,12,0" />
                                 <ComboBox x:Name="ThemeCombo" Grid.Column="1" Style="{StaticResource ThemedComboBoxStyle}" SelectionChanged="OnThemeChanged">
                                     <ComboBoxItem Content="Тёмная (AetherShell)" />
                                     <ComboBoxItem Content="Светлая (AuraBrowser)" />
@@ -320,7 +353,7 @@
                             </Grid>
                             <CheckBox x:Name="StartupToggle" Style="{StaticResource ModernToggleStyle}"
                                       Checked="OnStartupChanged" Unchecked="OnStartupChanged">
-                                <TextBlock Text="Запускать панель сервера при входе в Windows" FontWeight="Medium" />
+                                <TextBlock Text="Запускать панель сервера при входе в Windows" FontWeight="Medium" TextWrapping="Wrap" />
                             </CheckBox>
                         </StackPanel>
                     </Border>

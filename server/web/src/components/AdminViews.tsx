@@ -448,7 +448,7 @@ export function AdminActivityView({ notify }: { notify: (msg: string) => void })
                           <td className="mono tabular">{ip}</td>
                           <td className="tabular">{d.score ?? "—"}</td>
                           <td style={{ textAlign: "right" }}>
-                            <button className="btn btn-sm" onClick={() => void unban(ip)}>
+                            <button className="btn btn-sm" onClick={() => void unban(d.id || ip)}>
                               <ShieldAlert size={14} /> Разблокировать
                             </button>
                           </td>

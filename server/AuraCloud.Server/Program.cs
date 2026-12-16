@@ -329,12 +329,25 @@ app.MapPost("/api/auth/login", async (
     if (string.IsNullOrWhiteSpace(req.Username) || string.IsNullOrEmpty(req.Password))
         return Results.BadRequest(new { error = "Укажите логин и пароль." });
 
+    var rawUser = req.Username.Trim();
     var clientIp = GetClientIp(ctx);
-    var jwt = await sftpGo.AuthenticateUserAsync(req.Username.Trim(), req.Password, clientIp, ct);
-    if (string.IsNullOrEmpty(jwt))
+
+    if (await sftpGo.IsIpBannedAsync(clientIp, ct))
+        return Results.Json(new { error = $"Ваш IP ({clientIp}) временно заблокирован защитой от подбора пароля. Подождите 5 минут или снимите блокировку в Панели сервера." }, statusCode: 429);
+
+    var canonicalUser = await sftpGo.ResolveCanonicalUsernameAsync(rawUser, ct);
+    if (string.IsNullOrEmpty(canonicalUser))
         return Results.Json(new { error = "Неверный логин или пароль." }, statusCode: 401);
 
-    var cookieToken = sessions.CreateSession(req.Username.Trim(), jwt);
+    var jwt = await sftpGo.AuthenticateUserAsync(canonicalUser, req.Password, clientIp, ct);
+    if (string.IsNullOrEmpty(jwt))
+    {
+        if (await sftpGo.IsIpBannedAsync(clientIp, ct))
+            return Results.Json(new { error = $"Ваш IP ({clientIp}) временно заблокирован защитой от подбора пароля. Подождите 5 минут или снимите блокировку в Панели сервера." }, statusCode: 429);
+        return Results.Json(new { error = "Неверный логин или пароль." }, statusCode: 401);
+    }
+
+    var cookieToken = sessions.CreateSession(canonicalUser, jwt);
     var isHttps = ctx.Request.IsHttps ||
                   string.Equals(ctx.Request.Headers["X-Forwarded-Proto"].FirstOrDefault(), "https", StringComparison.OrdinalIgnoreCase);
 
@@ -349,7 +362,7 @@ app.MapPost("/api/auth/login", async (
 
     var (_, user) = await RequireUserAsync(ctx, sftpGo, ct);
     // Above reads incoming cookie which isn't on ctx.Request yet; fetch directly:
-    var userEl = await sftpGo.GetUserByAdminAsync(req.Username.Trim(), ct);
+    var userEl = await sftpGo.GetUserByAdminAsync(canonicalUser, ct);
     if (userEl is null)
         return Results.Json(new { error = "Пользователь не найден." }, statusCode: 401);
 
@@ -367,7 +380,7 @@ app.MapPost("/api/auth/login", async (
 
     return Results.Ok(new
     {
-        user = new UserSessionInfo(req.Username.Trim(), IsPortalAdmin(req.Username.Trim()), homeDir, perms, quotaSize, usedQuota, desc)
+        user = new UserSessionInfo(canonicalUser, IsPortalAdmin(canonicalUser), homeDir, perms, quotaSize, usedQuota, desc)
     });
 });
 

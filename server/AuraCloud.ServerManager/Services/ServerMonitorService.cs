@@ -34,8 +34,17 @@ public sealed class LocalServerConfig
 
 public sealed record ServiceStateItem(string Name, string DisplayName, string StatusText, bool IsRunning, bool CanControl);
 public sealed record ActiveConnItem(string Username, string Protocol, string RemoteAddr, string Duration);
-public sealed record DefenderBanItem(string Ip, int Score);
-public sealed record ServerUserItem(string Username, int Status, string HomeDir, string PermissionsLabel, string QuotaLabel, bool IsPortalAdmin);
+public sealed record DefenderBanItem(string Id, string Ip, int Score);
+public sealed record ServerUserItem(
+    string Username,
+    int Status,
+    string HomeDir,
+    string PermissionsLabel,
+    string PermissionPreset,
+    long QuotaGb,
+    string QuotaLabel,
+    bool IsPortalAdmin,
+    string? Description);
 
 public sealed class MonitorSnapshot
 {
@@ -165,11 +174,11 @@ public sealed class ServerMonitorService : IDisposable
         {
             var svcList = new List<ServiceStateItem>
             {
-                InspectService(Config.ServiceName, "AuraCloud Portal (BFF + Web)"),
-                InspectService("SFTPGo", "SFTPGo Core (SFTP + WebDAV)")
+                InspectService(Config.ServiceName, "Веб-портал AuraCloud (сайт и API)"),
+                InspectService("SFTPGo", "Ядро хранения файлов (SFTPGo)")
             };
             var caddyUp = Process.GetProcessesByName("caddy").Length > 0;
-            svcList.Add(new ServiceStateItem("caddy", "Caddy HTTPS Proxy", caddyUp ? "Работает" : "Не запущен", caddyUp, false));
+            svcList.Add(new ServiceStateItem("caddy", "HTTPS-шлюз и SSL-сертификаты (Caddy)", caddyUp ? "Работает" : "Не запущен", caddyUp, false));
 
             long dt = 0, df = 0;
             try
@@ -280,14 +289,148 @@ public sealed class ServerMonitorService : IDisposable
         });
     }
 
-    public async Task UnbanIpAsync(string ip, CancellationToken ct = default)
+    public async Task UnbanIpAsync(string idOrIp, CancellationToken ct = default)
     {
         var jwt = await GetSftpGoJwtAsync(ct);
-        using var req = new HttpRequestMessage(HttpMethod.Delete, $"{Config.SftpGoApiUrl.TrimEnd('/')}/api/v2/defender/hosts/{Uri.EscapeDataString(ip)}");
+        var targetId = idOrIp.Trim();
+        if (targetId.Contains('.') || targetId.Contains(':'))
+        {
+            var bans = await FetchBansAsync(jwt, ct);
+            targetId = bans.FirstOrDefault(b => string.Equals(b.Ip, targetId, StringComparison.OrdinalIgnoreCase))?.Id
+                ?? Convert.ToHexString(Encoding.ASCII.GetBytes(targetId)).ToLowerInvariant();
+        }
+        using var req = new HttpRequestMessage(HttpMethod.Delete, $"{Config.SftpGoApiUrl.TrimEnd('/')}/api/v2/defender/hosts/{Uri.EscapeDataString(targetId)}");
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
         using var resp = await _http.SendAsync(req, ct);
         resp.EnsureSuccessStatusCode();
     }
+
+    public async Task CreateUserAsync(
+        string username,
+        string password,
+        string? homeDir,
+        long quotaGb,
+        string preset,
+        bool isPortalAdmin,
+        string? description,
+        CancellationToken ct = default)
+    {
+        var uname = username.Trim();
+        if (string.IsNullOrWhiteSpace(uname) || string.IsNullOrEmpty(password))
+            throw new InvalidOperationException("Укажите логин и пароль.");
+
+        var resolvedHome = string.IsNullOrWhiteSpace(homeDir)
+            ? Path.Combine(Config.StorageRoot, uname)
+            : homeDir.Trim();
+        Directory.CreateDirectory(resolvedHome);
+
+        var perms = PermissionsFromPreset(preset);
+        var quotaBytes = quotaGb > 0 ? quotaGb * 1024L * 1024L * 1024L : 0L;
+        var payload = new
+        {
+            username = uname,
+            password,
+            status = 1,
+            home_dir = resolvedHome,
+            quota_size = quotaBytes,
+            description = description ?? "",
+            permissions = new Dictionary<string, List<string>> { ["/"] = perms }
+        };
+
+        var jwt = await GetSftpGoJwtAsync(ct);
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{Config.SftpGoApiUrl.TrimEnd('/')}/api/v2/users");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+        using var resp = await _http.SendAsync(req, ct);
+        if (!resp.IsSuccessStatusCode)
+            throw new InvalidOperationException(await resp.Content.ReadAsStringAsync(ct));
+
+        if (isPortalAdmin && !Config.AdminUsers.Any(u => string.Equals(u, uname, StringComparison.OrdinalIgnoreCase)))
+        {
+            Config.AdminUsers.Add(uname);
+            SavePortalConfig();
+        }
+    }
+
+    public async Task UpdateUserAsync(
+        string username,
+        int status,
+        string? newPassword,
+        string? homeDir,
+        long quotaGb,
+        string preset,
+        bool isPortalAdmin,
+        string? description,
+        CancellationToken ct = default)
+    {
+        var jwt = await GetSftpGoJwtAsync(ct);
+        var baseUrl = Config.SftpGoApiUrl.TrimEnd('/');
+        using var getReq = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/api/v2/users/{Uri.EscapeDataString(username)}");
+        getReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        using var getResp = await _http.SendAsync(getReq, ct);
+        getResp.EnsureSuccessStatusCode();
+
+        var existingJson = await getResp.Content.ReadAsStringAsync(ct);
+        var dict = JsonSerializer.Deserialize<Dictionary<string, object?>>(existingJson) ?? new();
+
+        var resolvedHome = string.IsNullOrWhiteSpace(homeDir)
+            ? Path.Combine(Config.StorageRoot, username)
+            : homeDir.Trim();
+        Directory.CreateDirectory(resolvedHome);
+
+        dict["status"] = status == 0 ? 0 : 1;
+        dict["home_dir"] = resolvedHome;
+        dict["quota_size"] = quotaGb > 0 ? quotaGb * 1024L * 1024L * 1024L : 0L;
+        dict["description"] = description ?? "";
+        dict["permissions"] = new Dictionary<string, List<string>> { ["/"] = PermissionsFromPreset(preset) };
+        if (!string.IsNullOrEmpty(newPassword))
+            dict["password"] = newPassword;
+
+        using var putReq = new HttpRequestMessage(HttpMethod.Put, $"{baseUrl}/api/v2/users/{Uri.EscapeDataString(username)}");
+        putReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        putReq.Content = new StringContent(JsonSerializer.Serialize(dict), Encoding.UTF8, "application/json");
+        using var putResp = await _http.SendAsync(putReq, ct);
+        if (!putResp.IsSuccessStatusCode)
+            throw new InvalidOperationException(await putResp.Content.ReadAsStringAsync(ct));
+
+        if (isPortalAdmin && !Config.AdminUsers.Any(u => string.Equals(u, username, StringComparison.OrdinalIgnoreCase)))
+        {
+            Config.AdminUsers.Add(username);
+            SavePortalConfig();
+        }
+        else if (!isPortalAdmin && Config.AdminUsers.RemoveAll(u => string.Equals(u, username, StringComparison.OrdinalIgnoreCase)) > 0)
+        {
+            SavePortalConfig();
+        }
+    }
+
+    public async Task DeleteUserAsync(string username, CancellationToken ct = default)
+    {
+        var jwt = await GetSftpGoJwtAsync(ct);
+        using var req = new HttpRequestMessage(HttpMethod.Delete, $"{Config.SftpGoApiUrl.TrimEnd('/')}/api/v2/users/{Uri.EscapeDataString(username)}");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        using var resp = await _http.SendAsync(req, ct);
+        if (!resp.IsSuccessStatusCode)
+            throw new InvalidOperationException(await resp.Content.ReadAsStringAsync(ct));
+
+        if (Config.AdminUsers.RemoveAll(u => string.Equals(u, username, StringComparison.OrdinalIgnoreCase)) > 0)
+            SavePortalConfig();
+    }
+
+    private void SavePortalConfig()
+    {
+        if (!File.Exists(ConfigPath)) return;
+        var root = JsonSerializer.Deserialize<Dictionary<string, object?>>(File.ReadAllText(ConfigPath, Encoding.UTF8)) ?? new();
+        root["adminUsers"] = Config.AdminUsers;
+        File.WriteAllText(ConfigPath, JsonSerializer.Serialize(root, new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
+    }
+
+    private static List<string> PermissionsFromPreset(string preset) => preset.ToLowerInvariant() switch
+    {
+        "readonly" => new() { "list", "download" },
+        "readwrite" => new() { "list", "download", "upload", "overwrite", "create_dirs", "rename", "copy" },
+        _ => new() { "*" }
+    };
 
     public async Task ToggleUserStatusAsync(string username, int currentStatus, CancellationToken ct = default)
     {
@@ -452,9 +595,10 @@ public sealed class ServerMonitorService : IDisposable
         {
             foreach (var b in doc.RootElement.EnumerateArray())
             {
-                var ip = b.TryGetProperty("ip", out var ipP) ? ipP.GetString() : b.TryGetProperty("id", out var idP) ? idP.GetString() : null;
+                var id = b.TryGetProperty("id", out var idP) ? idP.GetString() : null;
+                var ip = b.TryGetProperty("ip", out var ipP) ? ipP.GetString() : id;
                 var sc = b.TryGetProperty("score", out var sP) && sP.TryGetInt32(out var sv) ? sv : 0;
-                if (!string.IsNullOrEmpty(ip)) list.Add(new DefenderBanItem(ip, sc));
+                if (!string.IsNullOrEmpty(ip)) list.Add(new DefenderBanItem(id ?? ip, ip, sc));
             }
         }
         return list;
@@ -483,10 +627,13 @@ public sealed class ServerMonitorService : IDisposable
                     foreach (var p in pa.EnumerateArray())
                         if (p.GetString() is string ps) perms.Add(ps);
                 }
-                var permLabel = perms.Contains("*") ? "Полный" : perms.Contains("upload") ? "Запись" : "Чтение";
-                var quotaLabel = qs > 0 ? $"{FormatBytes(uqs)} / {FormatBytes(qs)}" : $"{FormatBytes(uqs)} / Без лимита";
+                var permLabel = perms.Contains("*") ? "Полный доступ" : perms.Contains("upload") ? "Чтение и запись" : "Только чтение";
+                var preset = perms.Contains("*") ? "full" : perms.Contains("upload") ? "readwrite" : "readonly";
+                var quotaGb = qs > 0 ? qs / (1024L * 1024L * 1024L) : 0L;
+                var quotaLabel = qs > 0 ? $"{FormatBytes(uqs)} / {quotaGb} ГБ" : $"{FormatBytes(uqs)} / Без лимита";
+                var desc = u.TryGetProperty("description", out var ds) ? ds.GetString() : null;
                 var isAdmin = Config.AdminUsers.Any(a => string.Equals(a, uname, StringComparison.OrdinalIgnoreCase));
-                list.Add(new ServerUserItem(uname, status, home, permLabel, quotaLabel, isAdmin));
+                list.Add(new ServerUserItem(uname, status, home, permLabel, preset, quotaGb, quotaLabel, isAdmin, desc));
             }
         }
         return list;
