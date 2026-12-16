@@ -494,6 +494,8 @@ public sealed class ServerMonitorService : IDisposable
         using var req = new HttpRequestMessage(HttpMethod.Delete, $"{Config.SftpGoApiUrl.TrimEnd('/')}/api/v2/defender/hosts/{Uri.EscapeDataString(targetId)}");
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
         using var resp = await _http.SendAsync(req, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            _adminJwt = null;
         resp.EnsureSuccessStatusCode();
     }
 
@@ -813,6 +815,8 @@ public sealed class ServerMonitorService : IDisposable
         using var req = new HttpRequestMessage(HttpMethod.Get, $"{Config.SftpGoApiUrl.TrimEnd('/')}/api/v2/token");
         req.Headers.Authorization = new AuthenticationHeaderValue("Basic", basic);
         using var resp = await _http.SendAsync(req, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            _adminJwt = null;
         resp.EnsureSuccessStatusCode();
         using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
         _adminJwt = doc.RootElement.GetProperty("access_token").GetString() ?? "";
@@ -825,6 +829,8 @@ public sealed class ServerMonitorService : IDisposable
         using var req = new HttpRequestMessage(HttpMethod.Get, $"{Config.SftpGoApiUrl.TrimEnd('/')}/api/v2/connections");
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
         using var resp = await _http.SendAsync(req, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            _adminJwt = null;
         resp.EnsureSuccessStatusCode();
         using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
         var list = new List<ActiveConnItem>();
@@ -857,6 +863,9 @@ public sealed class ServerMonitorService : IDisposable
         {
             foreach (var b in doc.RootElement.EnumerateArray())
             {
+                if (!b.TryGetProperty("ban_time", out var bt) || bt.ValueKind != JsonValueKind.String ||
+                    !DateTimeOffset.TryParse(bt.GetString(), out var banUntil) || banUntil <= DateTimeOffset.UtcNow)
+                    continue;
                 var id = b.TryGetProperty("id", out var idP) ? idP.GetString() : null;
                 var ip = b.TryGetProperty("ip", out var ipP) ? ipP.GetString() : id;
                 var sc = b.TryGetProperty("score", out var sP) && sP.TryGetInt32(out var sv) ? sv : 0;
@@ -871,6 +880,8 @@ public sealed class ServerMonitorService : IDisposable
         using var req = new HttpRequestMessage(HttpMethod.Get, $"{Config.SftpGoApiUrl.TrimEnd('/')}/api/v2/users?limit=500");
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
         using var resp = await _http.SendAsync(req, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            _adminJwt = null;
         resp.EnsureSuccessStatusCode();
         using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
         var list = new List<ServerUserItem>();

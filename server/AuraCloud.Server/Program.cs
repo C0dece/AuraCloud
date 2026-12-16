@@ -1182,7 +1182,7 @@ app.MapGet("/api/admin/activity", async (HttpContext ctx, SftpGoClient sftpGo, C
     if (!current.IsAdmin) return Results.Forbid();
 
     var connections = await sftpGo.GetConnectionsAsync(ct);
-    var defender = await sftpGo.GetDefenderHostsAsync(ct);
+    var defender = await sftpGo.GetDefenderHostsAsync(ct, onlyBanned: true);
     var sftpHealthy = await sftpGo.CheckHealthAsync(ct);
 
     long diskTotal = 0;

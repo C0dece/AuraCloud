@@ -153,7 +153,7 @@ public sealed class SftpGoClient
         return doc.RootElement.Clone();
     }
 
-    public async Task<JsonElement> GetDefenderHostsAsync(CancellationToken ct)
+    public async Task<JsonElement> GetDefenderHostsAsync(CancellationToken ct, bool onlyBanned = false)
     {
         var jwt = await GetAdminJwtAsync(ct);
         using var req = new HttpRequestMessage(HttpMethod.Get, "/api/v2/defender/hosts");
@@ -162,7 +162,26 @@ public sealed class SftpGoClient
         if (!resp.IsSuccessStatusCode)
             return JsonDocument.Parse("[]").RootElement.Clone();
         using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
-        return doc.RootElement.Clone();
+        if (!onlyBanned || doc.RootElement.ValueKind != JsonValueKind.Array)
+            return doc.RootElement.Clone();
+
+        var bannedList = doc.RootElement.EnumerateArray().Where(IsHostActivelyBanned).Select(e => e.Clone()).ToList();
+        using var filtered = JsonDocument.Parse(JsonSerializer.Serialize(bannedList));
+        return filtered.RootElement.Clone();
+    }
+
+    private static bool IsHostActivelyBanned(JsonElement host)
+    {
+        if (!host.TryGetProperty("ban_time", out var bt))
+            return false;
+        if (bt.ValueKind == JsonValueKind.String)
+        {
+            var s = bt.GetString();
+            return !string.IsNullOrWhiteSpace(s) &&
+                   DateTimeOffset.TryParse(s, out var dt) &&
+                   dt > DateTimeOffset.UtcNow;
+        }
+        return false;
     }
 
     public async Task<string?> ResolveCanonicalUsernameAsync(string inputUsername, CancellationToken ct)
@@ -185,7 +204,7 @@ public sealed class SftpGoClient
     public async Task<bool> IsIpBannedAsync(string clientIp, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(clientIp)) return false;
-        var hosts = await GetDefenderHostsAsync(ct);
+        var hosts = await GetDefenderHostsAsync(ct, onlyBanned: true);
         if (hosts.ValueKind != JsonValueKind.Array) return false;
         foreach (var h in hosts.EnumerateArray())
         {
