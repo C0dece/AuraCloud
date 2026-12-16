@@ -1,0 +1,18 @@
+{
+  "listenUrl": "http://127.0.0.1:18090",
+  "publicWebUrl": "https://cloud.example.com",
+  "publicWebDavUrl": "https://dav.example.com",
+  "publicSftpHost": "sftp.example.com",
+  "publicSftpPort": 2022,
+  "sftpGoApiUrl": "http://127.0.0.1:18080",
+  "sftpGoAdminUsername": "admin",
+  "sftpGoAdminPassword": "",
+  "storageRoot": "D:\\Storage",
+  "adminUsers": [
+    "user"
+  ],
+  "githubRepo": "C0dece/AuraCloud",
+  "updateChannel": "stable",
+  "serviceName": "AuraCloudServer",
+  "sessionSecret": ""
+}

@@ -1,0 +1,4 @@
+include ':app', ':safdav'
+if (!new File(rootDir, 'app/lib/arm64-v8a/librclone.so').exists()) {
+    include ':rclone'
+}

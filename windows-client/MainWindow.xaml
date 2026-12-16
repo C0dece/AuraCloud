@@ -1,0 +1,351 @@
+<Window x:Class="AuraCloud.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="AuraCloud"
+        Width="720"
+        Height="560"
+        MinWidth="680"
+        MinHeight="520"
+        ResizeMode="CanMinimize"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource BgAppBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        FontFamily="Segoe UI Variable, Segoe UI"
+        Icon="Assets/app.ico">
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="196" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Left Navigation Sidebar (AetherShell style) -->
+        <Border Grid.Column="0" Background="{DynamicResource BgSidebarBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,1,0"
+                Padding="12,16">
+            <DockPanel LastChildFill="True">
+                <!-- Brand -->
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,0,8,20">
+                    <Border Width="32" Height="32" CornerRadius="8" Background="{DynamicResource AccentSubtleBrush}" Margin="0,0,10,0">
+                        <Path Width="18" Height="18" Stretch="Uniform"
+                              Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.75"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                              Data="M17.5,19 H9 A7,7 0 1 1 15.71,8 H17.5 A4.5,4.5 0 0 1 17.5,19 Z" />
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="AuraCloud" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                        <TextBlock Text="Сетевой диск" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Footer Status -->
+                <StackPanel DockPanel.Dock="Bottom" Margin="4,12,4,0">
+                    <Border Background="{DynamicResource BgSurfaceBrush}"
+                            BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
+                            CornerRadius="8" Padding="10,8">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse x:Name="SidebarDot" Width="8" Height="8" Fill="{DynamicResource TextMutedBrush}" Margin="0,0,8,0" />
+                            <TextBlock x:Name="SidebarStatusText" Text="Отключено" FontSize="12" FontWeight="Medium"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Border>
+                    <TextBlock x:Name="SidebarVersionText" Text="v1.0.0" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"
+                               Margin="4,8,0,0" />
+                </StackPanel>
+
+                <!-- Nav Items -->
+                <StackPanel>
+                    <RadioButton x:Name="NavDriveBtn" Content="Диск" IsChecked="True" Checked="OnNavChanged"
+                                 GroupName="MainNav" Style="{StaticResource NavTabRadioStyle}"
+                                 Tag="M4,6 H20 V18 H4 Z M4,12 H20 M8,15 H8.01 M12,15 H12.01" />
+                    <RadioButton x:Name="NavConnectBtn" Content="Подключение" Checked="OnNavChanged"
+                                 GroupName="MainNav" Style="{StaticResource NavTabRadioStyle}"
+                                 Tag="M10,13 A5,5 0 0 0 17.54,13.54 L20.54,10.54 A5,5 0 0 0 13.46,3.46 L11.75,5.17 M14,11 A5,5 0 0 0 6.46,10.46 L3.46,13.46 A5,5 0 0 0 10.54,20.54 L12.25,18.83" />
+                    <RadioButton x:Name="NavSettingsBtn" Content="Параметры" Checked="OnNavChanged"
+                                 GroupName="MainNav" Style="{StaticResource NavTabRadioStyle}"
+                                 Tag="M12,15 A3,3 0 1 0 12,9 A3,3 0 0 0 12,15 Z M19.4,15 A1.65,1.65 0 0 0 19.73,16.82 L19.79,16.88 A2,2 0 0 1 16.96,19.71 L16.9,19.65 A1.65,1.65 0 0 0 15.08,19.32 A1.65,1.65 0 0 0 14,20.85 V21 A2,2 0 0 1 10,21 V20.91 A1.65,1.65 0 0 0 9,19.4 A1.65,1.65 0 0 0 7.18,19.73 L7.12,19.79 A2,2 0 0 1 4.29,16.96 L4.35,16.9 A1.65,1.65 0 0 0 4.68,15.08 A1.65,1.65 0 0 0 3.15,14 H3 A2,2 0 0 1 3,10 H3.09 A1.65,1.65 0 0 0 4.6,9 A1.65,1.65 0 0 0 4.27,7.18 L4.21,7.12 A2,2 0 0 1 7.04,4.29 L7.1,4.35 A1.65,1.65 0 0 0 8.92,4.68 A1.65,1.65 0 0 0 10,3.15 V3 A2,2 0 0 1 14,3 V3.09 A1.65,1.65 0 0 0 15,4.6 A1.65,1.65 0 0 0 16.82,4.27 L16.88,4.21 A2,2 0 0 1 19.71,7.04 L19.65,7.1 A1.65,1.65 0 0 0 19.32,8.92 A1.65,1.65 0 0 0 20.85,10 H21 A2,2 0 0 1 21,14 H20.91 A1.65,1.65 0 0 0 19.4,15 Z" />
+                    <RadioButton x:Name="NavUpdatesBtn" Content="Обновления" Checked="OnNavChanged"
+                                 GroupName="MainNav" Style="{StaticResource NavTabRadioStyle}"
+                                 Tag="M21,15 V19 A2,2 0 0 1 19,21 H5 A2,2 0 0 1 3,19 V15 M7,10 L12,15 L17,10 M12,15 V3" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Main Workspace -->
+        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="24,20">
+            <Grid>
+                <!-- PANEL 1: DRIVE -->
+                <StackPanel x:Name="PanelDrive" Visibility="Visible">
+                    <DockPanel Margin="0,0,0,16">
+                        <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center">
+                            <TextBlock Text="Сетевой диск" FontSize="19" FontWeight="SemiBold" />
+                            <TextBlock Text="Монтирование хранилища как локальный диск Windows" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <Button x:Name="OpenWebBtn" DockPanel.Dock="Right" HorizontalAlignment="Right"
+                                Style="{StaticResource SecondaryButtonStyle}" Content="Веб-портал" Click="OnOpenWebClick" />
+                    </DockPanel>
+
+                    <!-- Status & Primary Action Card -->
+                    <Border Style="{StaticResource SectionCardStyle}">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,14">
+                                <Border x:Name="StatusBadge" DockPanel.Dock="Left" CornerRadius="9999" Padding="12,5"
+                                        Background="{DynamicResource BgElevatedBrush}" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="{DynamicResource TextMutedBrush}" Margin="0,0,8,0" />
+                                        <TextBlock x:Name="StatusText" Text="Отключено" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock x:Name="ActiveEndpointText" DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                           FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Text="Не настроено" />
+                            </DockPanel>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="ConnectToggleBtn" Grid.Column="0" Style="{StaticResource PrimaryButtonStyle}"
+                                        Content="Подключить диск" Click="OnConnectToggleClick" />
+                                <Button x:Name="OpenDriveBtn" Grid.Column="2" Style="{StaticResource SecondaryButtonStyle}"
+                                        Content="Открыть в Проводнике" IsEnabled="False" Click="OnOpenDriveClick" />
+                            </Grid>
+
+                            <Border x:Name="ErrorBanner" Visibility="Collapsed" Margin="0,12,0,0"
+                                    Background="{DynamicResource DangerBgBrush}" CornerRadius="8" Padding="12,10">
+                                <TextBlock x:Name="ErrorBannerText" Foreground="{DynamicResource DangerBrush}" FontSize="12.5" TextWrapping="Wrap" />
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Storage Quota Card -->
+                    <Border Style="{StaticResource SectionCardStyle}">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,10">
+                                <TextBlock DockPanel.Dock="Left" Text="Место в хранилище" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                <Button x:Name="RefreshStatsBtn" DockPanel.Dock="Right" HorizontalAlignment="Right"
+                                        Style="{StaticResource SecondaryButtonStyle}" Height="30" Padding="10,0" FontSize="12"
+                                        Content="Обновить" Click="OnRefreshStatsClick" />
+                            </DockPanel>
+                            <ProgressBar x:Name="StorageProgressBar" Height="6" Minimum="0" Maximum="100" Value="0"
+                                         Foreground="{DynamicResource AccentBrush}" Background="{DynamicResource BgInputBrush}"
+                                         BorderThickness="0" Margin="0,0,0,8" />
+                            <DockPanel>
+                                <TextBlock x:Name="StorageUsedText" DockPanel.Dock="Left" Text="Нет данных — нажмите «Обновить»"
+                                           FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                <TextBlock x:Name="StorageSourceText" DockPanel.Dock="Right" HorizontalAlignment="Right"
+                                           FontSize="12" Foreground="{DynamicResource TextMutedBrush}" />
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Drive Letter Card -->
+                    <Border Style="{StaticResource SectionCardStyle}" Margin="0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="16" />
+                                <ColumnDefinition Width="170" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <TextBlock Text="Буква подключаемого диска" FontSize="13.5" FontWeight="SemiBold" />
+                                <TextBlock x:Name="EnvCheckText" Text="Проверка rclone и WinFsp..." FontSize="12"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox x:Name="DriveLetterCombo" Grid.Column="2" Style="{StaticResource ThemedComboBoxStyle}"
+                                      SelectionChanged="OnDriveLetterChanged" VerticalAlignment="Center" />
+                        </Grid>
+                    </Border>
+                </StackPanel>
+
+                <!-- PANEL 2: CONNECT -->
+                <StackPanel x:Name="PanelConnect" Visibility="Collapsed">
+                    <TextBlock Text="Подключение к серверу" FontSize="19" FontWeight="SemiBold" Margin="0,0,0,4" />
+                    <TextBlock Text="Импортируйте готовую ссылку из веб-портала или заполните параметры вручную"
+                               FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,16" />
+
+                    <!-- Quick Import -->
+                    <Border Style="{StaticResource SectionCardStyle}">
+                        <StackPanel>
+                            <TextBlock Text="Быстрый импорт профиля" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="ImportLinkBox" Grid.Column="0" Style="{StaticResource InputBoxStyle}"
+                                         ToolTip="Вставьте ссылку auracloud://connect?..." />
+                                <Button Grid.Column="2" Style="{StaticResource SecondaryButtonStyle}" Height="34"
+                                        Content="Применить" Click="OnApplyImportLinkClick" />
+                                <Button Grid.Column="4" Style="{StaticResource SecondaryButtonStyle}" Height="34"
+                                        Content="Файл .auracloud" Click="OnImportFileClick" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Credentials & Endpoints -->
+                    <Border Style="{StaticResource SectionCardStyle}">
+                        <StackPanel>
+                            <TextBlock Text="Веб-портал AuraCloud (URL)" Style="{StaticResource FieldLabelStyle}" />
+                            <TextBox x:Name="PortalUrlBox" Style="{StaticResource InputBoxStyle}" Margin="0,0,0,12" />
+
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="160" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Протокол монтирования" Style="{StaticResource FieldLabelStyle}" />
+                                    <ComboBox x:Name="ProtocolCombo" Style="{StaticResource ThemedComboBoxStyle}" SelectionChanged="OnProtocolChanged">
+                                        <ComboBoxItem Content="SFTP (рекомендуется)" />
+                                        <ComboBoxItem Content="WebDAV (HTTPS)" />
+                                    </ComboBox>
+                                </StackPanel>
+                                <StackPanel x:Name="SftpPortPanel" Grid.Column="2">
+                                    <TextBlock Text="Порт SFTP" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox x:Name="SftpPortBox" Style="{StaticResource InputBoxStyle}" />
+                                </StackPanel>
+                            </Grid>
+
+                            <StackPanel x:Name="SftpHostPanel" Margin="0,0,0,12">
+                                <TextBlock Text="Хост SFTP" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox x:Name="SftpHostBox" Style="{StaticResource InputBoxStyle}" />
+                            </StackPanel>
+
+                            <StackPanel x:Name="WebDavUrlPanel" Visibility="Collapsed" Margin="0,0,0,12">
+                                <TextBlock Text="Адрес WebDAV (HTTPS)" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox x:Name="WebDavUrlBox" Style="{StaticResource InputBoxStyle}" />
+                            </StackPanel>
+
+                            <Grid Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Логин" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox x:Name="UsernameBox" Style="{StaticResource InputBoxStyle}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Пароль (DPAPI)" Style="{StaticResource FieldLabelStyle}" />
+                                    <PasswordBox x:Name="PasswordBox" Style="{StaticResource PasswordInputStyle}" />
+                                </StackPanel>
+                            </Grid>
+
+                            <DockPanel>
+                                <Button x:Name="SaveConnectBtn" DockPanel.Dock="Left" Style="{StaticResource PrimaryButtonStyle}"
+                                        Content="Проверить и сохранить" Click="OnSaveConnectClick" />
+                                <TextBlock x:Name="ConnectFeedbackText" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="14,0,0,0"
+                                           FontSize="12.5" TextWrapping="Wrap" />
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- PANEL 3: SETTINGS -->
+                <StackPanel x:Name="PanelSettings" Visibility="Collapsed">
+                    <TextBlock Text="Параметры приложения" FontSize="19" FontWeight="SemiBold" Margin="0,0,0,4" />
+                    <TextBlock Text="Внешний вид, автозапуск и работа виртуального диска"
+                               FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,16" />
+
+                    <Border Style="{StaticResource SectionCardStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="210" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <TextBlock Text="Тема оформления" FontSize="13.5" FontWeight="SemiBold" />
+                                <TextBlock Text="Единая с веб-порталом тёмная или светлая палитра" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" />
+                            </StackPanel>
+                            <ComboBox x:Name="ThemeCombo" Grid.Column="1" Style="{StaticResource ThemedComboBoxStyle}" SelectionChanged="OnThemeChanged">
+                                <ComboBoxItem Content="Тёмная (AetherShell)" />
+                                <ComboBoxItem Content="Светлая (AuraBrowser)" />
+                                <ComboBoxItem Content="Как в системе" />
+                            </ComboBox>
+                        </Grid>
+                    </Border>
+
+                    <Border Style="{StaticResource SectionCardStyle}">
+                        <StackPanel>
+                            <CheckBox x:Name="StartupToggle" Style="{StaticResource ModernToggleStyle}"
+                                      Checked="OnBehaviorSettingChanged" Unchecked="OnBehaviorSettingChanged" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="Запускать вместе с Windows" FontSize="13.5" FontWeight="SemiBold" />
+                                    <TextBlock Text="Тихий запуск в системном трее при входе в систему" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </CheckBox>
+
+                            <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,14" />
+
+                            <CheckBox x:Name="AutoConnectToggle" Style="{StaticResource ModernToggleStyle}"
+                                      Checked="OnBehaviorSettingChanged" Unchecked="OnBehaviorSettingChanged" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="Подключать диск автоматически" FontSize="13.5" FontWeight="SemiBold" />
+                                    <TextBlock Text="Монтировать сетевой диск сразу при запуске AuraCloud" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </CheckBox>
+
+                            <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,14" />
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="210" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="Режим кэша VFS (rclone)" FontSize="13.5" FontWeight="SemiBold" />
+                                    <TextBlock Text="«writes» экономит место, «full» ускоряет повторное чтение видео" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ComboBox x:Name="VfsModeCombo" Grid.Column="1" Style="{StaticResource ThemedComboBoxStyle}" SelectionChanged="OnVfsModeChanged">
+                                    <ComboBoxItem Content="writes (рекомендуется)" />
+                                    <ComboBoxItem Content="full (полный кэш)" />
+                                </ComboBox>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- PANEL 4: UPDATES -->
+                <StackPanel x:Name="PanelUpdates" Visibility="Collapsed">
+                    <TextBlock Text="Обновления клиента" FontSize="19" FontWeight="SemiBold" Margin="0,0,0,4" />
+                    <TextBlock Text="Проверка и установка подписанных релизов с GitHub (Ed25519 + SHA-256)"
+                               FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,16" />
+
+                    <Border Style="{StaticResource SectionCardStyle}">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,14">
+                                <StackPanel DockPanel.Dock="Left">
+                                    <TextBlock x:Name="UpdateVersionText" Text="Текущая версия: v1.0.0" FontSize="14" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="UpdateRepoText" Text="Источник: C0dece/AuraCloud (канал stable)" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0" />
+                                </StackPanel>
+                                <Button x:Name="CheckUpdatesBtn" DockPanel.Dock="Right" HorizontalAlignment="Right"
+                                        Style="{StaticResource PrimaryButtonStyle}" Content="Проверить обновления"
+                                        Click="OnCheckUpdatesClick" />
+                            </DockPanel>
+
+                            <Border x:Name="UpdateStatusBox" Visibility="Collapsed" Background="{DynamicResource BgInputBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="8" Padding="12">
+                                <StackPanel>
+                                    <TextBlock x:Name="UpdateStatusTitle" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="UpdateNotesText" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
+                                               Margin="0,6,0,0" TextWrapping="Wrap" />
+                                    <Button x:Name="InstallUpdateBtn" Visibility="Collapsed" Margin="0,12,0,0" HorizontalAlignment="Left"
+                                            Style="{StaticResource PrimaryButtonStyle}" Content="Установить обновление"
+                                            Click="OnInstallUpdateClick" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+    </Grid>
+</Window>

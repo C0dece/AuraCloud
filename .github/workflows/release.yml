@@ -1,0 +1,198 @@
+name: Release AuraCloud
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (without leading v, e.g. 1.0.0)'
+        required: true
+        default: '1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - id: ver
+        run: |
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            TAG="${{ github.ref_name }}"
+          else
+            TAG="v${{ github.event.inputs.version }}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+  build-server:
+    needs: meta
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build Web SPA
+        working-directory: server/web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Publish Server and ReleaseTool
+        shell: pwsh
+        run: |
+          $ver = "${{ needs.meta.outputs.version }}"
+          New-Item -ItemType Directory -Force -Path dist/server, dist/tool | Out-Null
+          dotnet publish server/AuraCloud.Server/AuraCloud.Server.csproj -c Release -r win-x64 --self-contained true -p:Version=$ver -o dist/server
+          dotnet publish tools/AuraCloud.ReleaseTool/AuraCloud.ReleaseTool.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:Version=$ver -o dist/tool
+          Copy-Item dist/tool/AuraCloud.ReleaseTool.exe -Destination dist/server/ -Force
+          Set-Content -Path dist/server/VERSION -Value $ver -NoNewline
+          Compress-Archive -Path dist/server/* -DestinationPath "auracloud-server-v$ver-win-x64.zip" -CompressionLevel Optimal
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-artifact
+          path: auracloud-server-v*-win-x64.zip
+
+  build-windows:
+    needs: meta
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Fetch rclone for Windows bundle
+        shell: pwsh
+        run: |
+          $url = "https://downloads.rclone.org/v1.76.1/rclone-v1.76.1-windows-amd64.zip"
+          Invoke-WebRequest -Uri $url -OutFile rclone.zip
+          Expand-Archive rclone.zip -DestinationPath rclone-tmp -Force
+          New-Item -ItemType Directory -Force -Path vendor/rclone | Out-Null
+          Copy-Item rclone-tmp/*/rclone.exe -Destination vendor/rclone/rclone.exe -Force
+
+      - name: Publish AuraCloud Windows Client
+        shell: pwsh
+        run: |
+          $ver = "${{ needs.meta.outputs.version }}"
+          dotnet publish windows-client/AuraCloud.csproj -c Release -r win-x64 --self-contained true -p:Version=$ver -o dist/windows
+          Compress-Archive -Path dist/windows/* -DestinationPath "auracloud-windows-v$ver-win-x64.zip" -CompressionLevel Optimal
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-artifact
+          path: auracloud-windows-v*-win-x64.zip
+
+  build-android:
+    needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android NDK 25.2.9519653
+        run: |
+          yes | sdkmanager "ndk;25.2.9519653" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Decode Android Keystore if configured
+        shell: bash
+        run: |
+          if [[ -n "${{ secrets.AURACLOUD_ANDROID_KEYSTORE_B64 }}" ]]; then
+            echo "${{ secrets.AURACLOUD_ANDROID_KEYSTORE_B64 }}" | base64 -d > "${{ runner.temp }}/release.jks"
+            echo "AURACLOUD_KEYSTORE_PATH=${{ runner.temp }}/release.jks" >> "$GITHUB_ENV"
+            echo "AURACLOUD_KEYSTORE_PASSWORD=${{ secrets.AURACLOUD_ANDROID_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+            echo "AURACLOUD_KEY_ALIAS=${{ secrets.AURACLOUD_ANDROID_KEY_ALIAS }}" >> "$GITHUB_ENV"
+            echo "AURACLOUD_KEY_PASSWORD=${{ secrets.AURACLOUD_ANDROID_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Android Release APK
+        working-directory: android-client
+        run: |
+          VER="${{ needs.meta.outputs.version }}"
+          chmod +x gradlew
+          ./gradlew assembleOssRelease -PversionName="$VER" --no-daemon --max-workers=2
+          mkdir -p ../dist/android
+          for abi in universal arm64-v8a armeabi-v7a x86_64; do
+            MATCH=$(ls app/build/outputs/apk/oss/release/*-${abi}-release*.apk 2>/dev/null | head -n 1 || true)
+            if [[ -n "$MATCH" && -f "$MATCH" ]]; then
+              cp "$MATCH" "../dist/android/auracloud-v${VER}-${abi}-release.apk"
+            fi
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-artifact
+          path: dist/android/*.apk
+
+  sign-and-release:
+    needs: [meta, build-server, build-windows, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Build & Sign release.json
+        shell: bash
+        run: |
+          VER="${{ needs.meta.outputs.version }}"
+          NOTES="Выпуск AuraCloud v${VER}"
+          PRIV_KEY="${{ runner.temp }}/release-private.pem"
+
+          printf '%s\n' "${{ secrets.AURACLOUD_RELEASE_PRIVATE_KEY }}" > "$PRIV_KEY"
+
+          dotnet run --project tools/AuraCloud.ReleaseTool -- build-manifest \
+            --version "$VER" \
+            --channel stable \
+            --repo "${{ github.repository }}" \
+            --dist-dir release-assets \
+            --out release-assets/release.json \
+            --notes "$NOTES" \
+            --version-code 1000
+
+          dotnet run --project tools/AuraCloud.ReleaseTool -- sign \
+            --manifest release-assets/release.json \
+            --key "$PRIV_KEY" \
+            --out release-assets/release.sig
+
+          dotnet run --project tools/AuraCloud.ReleaseTool -- verify \
+            --manifest release-assets/release.json \
+            --sig release-assets/release.sig \
+            --public-key shared/release-public.pem \
+            --component server \
+            --platform windows \
+            --arch x86_64 \
+            --channel stable \
+            --current 0.9.0
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.meta.outputs.tag }}
+          name: AuraCloud ${{ needs.meta.outputs.tag }}
+          files: release-assets/*
+          generate_release_notes: true

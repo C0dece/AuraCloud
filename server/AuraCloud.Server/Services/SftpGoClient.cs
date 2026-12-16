@@ -1,0 +1,218 @@
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using AuraCloud.Server.Models;
+
+namespace AuraCloud.Server.Services;
+
+public sealed class SftpGoClient
+{
+    private readonly HttpClient _http;
+    private readonly ServerConfig _config;
+    private readonly SemaphoreSlim _adminGate = new(1, 1);
+    private string? _adminJwt;
+    private DateTimeOffset _adminJwtExpires = DateTimeOffset.MinValue;
+
+    public SftpGoClient(ServerConfig config)
+    {
+        _config = config;
+        _http = new HttpClient
+        {
+            BaseAddress = new Uri(config.SftpGoApiUrl.TrimEnd('/')),
+            Timeout = TimeSpan.FromSeconds(15)
+        };
+    }
+
+    public async Task<string?> AuthenticateUserAsync(string username, string password, string? clientIp, CancellationToken ct)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Get, "/api/v2/user/token");
+        var basic = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{username}:{password}"));
+        req.Headers.Authorization = new AuthenticationHeaderValue("Basic", basic);
+        if (!string.IsNullOrWhiteSpace(clientIp))
+            req.Headers.TryAddWithoutValidation("X-Forwarded-For", clientIp);
+
+        using var resp = await _http.SendAsync(req, ct);
+        if (!resp.IsSuccessStatusCode)
+            return null;
+
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+        return doc.RootElement.TryGetProperty("access_token", out var tok) ? tok.GetString() : null;
+    }
+
+    public async Task<JsonElement?> GetUserByAdminAsync(string username, CancellationToken ct)
+    {
+        var jwt = await GetAdminJwtAsync(ct);
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"/api/v2/users/{Uri.EscapeDataString(username)}");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        using var resp = await _http.SendAsync(req, ct);
+        if (!resp.IsSuccessStatusCode) return null;
+        var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+        return doc.RootElement.Clone();
+    }
+
+    public async Task<JsonElement> ListUsersAsync(CancellationToken ct)
+    {
+        var jwt = await GetAdminJwtAsync(ct);
+        using var req = new HttpRequestMessage(HttpMethod.Get, "/api/v2/users?limit=500");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        using var resp = await _http.SendAsync(req, ct);
+        resp.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+        return doc.RootElement.Clone();
+    }
+
+    public async Task<(bool Ok, string? Error)> CreateUserAsync(object payload, CancellationToken ct)
+    {
+        var jwt = await GetAdminJwtAsync(ct);
+        using var req = new HttpRequestMessage(HttpMethod.Post, "/api/v2/users");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+        using var resp = await _http.SendAsync(req, ct);
+        if (resp.IsSuccessStatusCode) return (true, null);
+        return (false, await resp.Content.ReadAsStringAsync(ct));
+    }
+
+    public async Task<(bool Ok, string? Error)> UpdateUserAsync(string username, object payload, CancellationToken ct)
+    {
+        var jwt = await GetAdminJwtAsync(ct);
+        using var req = new HttpRequestMessage(HttpMethod.Put, $"/api/v2/users/{Uri.EscapeDataString(username)}");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+        using var resp = await _http.SendAsync(req, ct);
+        if (resp.IsSuccessStatusCode) return (true, null);
+        return (false, await resp.Content.ReadAsStringAsync(ct));
+    }
+
+    public async Task<(bool Ok, string? Error)> DeleteUserAsync(string username, CancellationToken ct)
+    {
+        var jwt = await GetAdminJwtAsync(ct);
+        using var req = new HttpRequestMessage(HttpMethod.Delete, $"/api/v2/users/{Uri.EscapeDataString(username)}");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        using var resp = await _http.SendAsync(req, ct);
+        if (resp.IsSuccessStatusCode) return (true, null);
+        return (false, await resp.Content.ReadAsStringAsync(ct));
+    }
+
+    public async Task<JsonElement> GetConnectionsAsync(CancellationToken ct)
+    {
+        var jwt = await GetAdminJwtAsync(ct);
+        using var req = new HttpRequestMessage(HttpMethod.Get, "/api/v2/connections");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        using var resp = await _http.SendAsync(req, ct);
+        resp.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+        return doc.RootElement.Clone();
+    }
+
+    public async Task<JsonElement> GetDefenderHostsAsync(CancellationToken ct)
+    {
+        var jwt = await GetAdminJwtAsync(ct);
+        using var req = new HttpRequestMessage(HttpMethod.Get, "/api/v2/defender/hosts");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        using var resp = await _http.SendAsync(req, ct);
+        if (!resp.IsSuccessStatusCode)
+            return JsonDocument.Parse("[]").RootElement.Clone();
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+        return doc.RootElement.Clone();
+    }
+
+    public async Task<bool> UnbanDefenderHostAsync(string hostIdOrIp, CancellationToken ct)
+    {
+        var jwt = await GetAdminJwtAsync(ct);
+        using var req = new HttpRequestMessage(HttpMethod.Delete, $"/api/v2/defender/hosts/{Uri.EscapeDataString(hostIdOrIp)}");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        using var resp = await _http.SendAsync(req, ct);
+        return resp.IsSuccessStatusCode;
+    }
+
+    public async Task<bool> CheckHealthAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var resp = await _http.GetAsync("/healthz", ct);
+            return resp.IsSuccessStatusCode;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public async Task<JsonElement> ListUserSharesAsync(string userJwt, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, "/api/v2/user/shares");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", userJwt);
+        using var resp = await _http.SendAsync(req, ct);
+        if (!resp.IsSuccessStatusCode)
+            return JsonDocument.Parse("[]").RootElement.Clone();
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+        return doc.RootElement.Clone();
+    }
+
+    public async Task<(bool Ok, string Body)> CreateUserShareAsync(string userJwt, object payload, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, "/api/v2/user/shares");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", userJwt);
+        req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+        using var resp = await _http.SendAsync(req, ct);
+        return (resp.IsSuccessStatusCode, await resp.Content.ReadAsStringAsync(ct));
+    }
+
+    public async Task<bool> DeleteUserShareAsync(string userJwt, string shareId, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Delete, $"/api/v2/user/shares/{Uri.EscapeDataString(shareId)}");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", userJwt);
+        using var resp = await _http.SendAsync(req, ct);
+        return resp.IsSuccessStatusCode;
+    }
+
+    public async Task<HttpResponseMessage> ProxyShareRequestAsync(HttpContext ctx, CancellationToken ct)
+    {
+        var target = _config.SftpGoApiUrl.TrimEnd('/') + ctx.Request.Path + ctx.Request.QueryString;
+        var req = new HttpRequestMessage(new HttpMethod(ctx.Request.Method), target);
+        if (ctx.Request.ContentLength > 0 || ctx.Request.Method == "POST")
+        {
+            req.Content = new StreamContent(ctx.Request.Body);
+            if (!string.IsNullOrEmpty(ctx.Request.ContentType))
+                req.Content.Headers.TryAddWithoutValidation("Content-Type", ctx.Request.ContentType);
+        }
+        return await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+    }
+
+    private async Task<string> GetAdminJwtAsync(CancellationToken ct)
+    {
+        await _adminGate.WaitAsync(ct);
+        try
+        {
+            if (!string.IsNullOrEmpty(_adminJwt) && DateTimeOffset.UtcNow < _adminJwtExpires)
+                return _adminJwt;
+
+            if (string.IsNullOrWhiteSpace(_config.sftpGoAdminUsernameOrDefault()) ||
+                string.IsNullOrWhiteSpace(_config.SftpGoAdminPassword))
+            {
+                throw new InvalidOperationException("В server.json не заданы SftpGoAdminUsername / SftpGoAdminPassword.");
+            }
+
+            using var req = new HttpRequestMessage(HttpMethod.Get, "/api/v2/token");
+            var basic = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{_config.SftpGoAdminUsername}:{_config.SftpGoAdminPassword}"));
+            req.Headers.Authorization = new AuthenticationHeaderValue("Basic", basic);
+
+            using var resp = await _http.SendAsync(req, ct);
+            resp.EnsureSuccessStatusCode();
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+            _adminJwt = doc.RootElement.GetProperty("access_token").GetString()
+                ?? throw new InvalidOperationException("SFTPGo не вернул access_token.");
+            _adminJwtExpires = DateTimeOffset.UtcNow.AddMinutes(15);
+            return _adminJwt;
+        }
+        finally
+        {
+            _adminGate.Release();
+        }
+    }
+}
+
+file static class ConfigExt
+{
+    public static string sftpGoAdminUsernameOrDefault(this ServerConfig c) => c.SftpGoAdminUsername;
+}
