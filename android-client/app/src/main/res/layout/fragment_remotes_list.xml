@@ -33,7 +33,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Диск готов для Obsidian"
+                    android:text="Синхронизация папок"
                     android:textColor="?attr/colorOnSurface"
                     android:textSize="15sp"
                     android:textStyle="bold" />
@@ -42,7 +42,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="Подключённые диски доступны в системном проводнике Android (SAF)."
+                    android:text="Локальная папка на телефоне ↔ сервер (для Obsidian и заметок)."
                     android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="12.5sp" />
 
@@ -60,7 +60,7 @@
                         android:layout_weight="1"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
-                        android:text="Подключить Obsidian"
+                        android:text="Настроить Obsidian"
                         android:textSize="12.5sp"
                         app:cornerRadius="8dp" />
 

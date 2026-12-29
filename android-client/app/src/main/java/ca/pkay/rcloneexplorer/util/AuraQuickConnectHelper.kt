@@ -19,9 +19,16 @@ import androidx.appcompat.app.AlertDialog
 import androidx.preference.PreferenceManager
 import ca.pkay.rcloneexplorer.Activities.MainActivity
 import ca.pkay.rcloneexplorer.BuildConfig
+import ca.pkay.rcloneexplorer.Database.DatabaseHandler
+import ca.pkay.rcloneexplorer.Items.SyncDirectionObject
+import ca.pkay.rcloneexplorer.Items.Task
+import ca.pkay.rcloneexplorer.Items.Trigger
 import ca.pkay.rcloneexplorer.R
 import ca.pkay.rcloneexplorer.Rclone
 import ca.pkay.rcloneexplorer.Services.RcdService
+import ca.pkay.rcloneexplorer.Services.TriggerService
+import ca.pkay.rcloneexplorer.workmanager.SyncManager
+import java.io.File
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.zxing.integration.android.IntentIntegrator
 import es.dmoral.toasty.Toasty
@@ -418,7 +425,7 @@ object AuraQuickConnectHelper {
                     MaterialAlertDialogBuilder(activity, R.style.RoundedCornersDialog)
                         .setTitle("Диск AuraCloud подключён")
                         .setMessage("Маршрут: $routeLabel ($targetHost:${profile.sftpPort})\n\nСетевой диск уже доступен в системном приложении «Файлы» и готов для подключения в Obsidian.")
-                        .setPositiveButton("Как подключить Obsidian") { _, _ -> showObsidianGuideDialog(activity) }
+                        .setPositiveButton("Настроить Obsidian") { _, _ -> showObsidianSyncDialog(activity) }
                         .setNeutralButton("Открыть Файлы") { _, _ -> openInSystemFiles(activity) }
                         .setNegativeButton("Готово", null)
                         .show()
@@ -439,17 +446,166 @@ object AuraQuickConnectHelper {
 
     @JvmStatic
     fun showObsidianGuideDialog(activity: Activity) {
+        showObsidianSyncDialog(activity)
+    }
+
+    @JvmStatic
+    fun showObsidianSyncDialog(activity: Activity) {
+        val rclone = Rclone(activity.applicationContext)
+        val remotes = rclone.remotes
+        if (remotes.isEmpty()) {
+            Toasty.warning(activity, "Сначала подключите сервер AuraCloud", Toast.LENGTH_SHORT, true).show()
+            return
+        }
+        val targetRemote = remotes.firstOrNull { it.name.equals("AuraCloud", ignoreCase = true) } ?: remotes.first()
+
+        val density = activity.resources.displayMetrics.density
+        val pad = (20 * density).toInt()
+        val container = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+        }
+
+        val hintText = TextView(activity).apply {
+            text = "Obsidian на Android работает с локальной папкой. AuraCloud будет двусторонне синхронизировать её с сервером ${targetRemote.name}:"
+            textSize = 13.5f
+        }
+        val remoteLabel = TextView(activity).apply {
+            text = "Папка на сервере"
+            textSize = 12f
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (12 * density).toInt() }
+        }
+        val remotePathInput = EditText(activity).apply {
+            setText("Obsidian")
+            hint = "Например: Obsidian"
+            inputType = InputType.TYPE_CLASS_TEXT
+        }
+        val localLabel = TextView(activity).apply {
+            text = "Папка на телефоне (её открыть в Obsidian)"
+            textSize = 12f
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (10 * density).toInt() }
+        }
+        val defaultLocal = File(
+            android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS),
+            "Obsidian"
+        ).absolutePath
+        val localPathInput = EditText(activity).apply {
+            setText(defaultLocal)
+            inputType = InputType.TYPE_CLASS_TEXT
+        }
+        val intervalLabel = TextView(activity).apply {
+            text = "Автосинхронизация, минут"
+            textSize = 12f
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (10 * density).toInt() }
+        }
+        val intervalInput = EditText(activity).apply {
+            setText("15")
+            inputType = InputType.TYPE_CLASS_NUMBER
+        }
+
+        container.addView(hintText)
+        container.addView(remoteLabel)
+        container.addView(remotePathInput)
+        container.addView(localLabel)
+        container.addView(localPathInput)
+        container.addView(intervalLabel)
+        container.addView(intervalInput)
+
         MaterialAlertDialogBuilder(activity, R.style.RoundedCornersDialog)
-            .setTitle("Подключение диска к Obsidian")
-            .setMessage(
-                "1. Откройте приложение Obsidian на телефоне.\n\n" +
-                "2. Нажмите «Открыть папку как хранилище» (Open folder as vault).\n\n" +
-                "3. В левом боковом меню системного проводника выберите «AuraCloud».\n\n" +
-                "4. Откройте нужную папку с заметками и нажмите «Использовать эту папку».\n\n" +
-                "Совет: держите включённым доступ «Файлы (SAF)» в настройках AuraCloud."
-            )
-            .setPositiveButton("Открыть Файлы") { _, _ -> openInSystemFiles(activity) }
-            .setNegativeButton("Понятно", null)
+            .setTitle("Синхронизация для Obsidian")
+            .setView(container)
+            .setPositiveButton("Сохранить и синхронизировать") { _, _ ->
+                val remotePath = remotePathInput.text?.toString().orEmpty().trim().trim('/')
+                val localPath = localPathInput.text?.toString().orEmpty().trim()
+                val intervalMin = intervalInput.text?.toString()?.toIntOrNull()?.coerceAtLeast(5) ?: 15
+                if (remotePath.isBlank() || localPath.isBlank()) {
+                    Toasty.warning(activity, "Укажите обе папки", Toast.LENGTH_SHORT, true).show()
+                    return@setPositiveButton
+                }
+
+                try {
+                    val localDir = File(localPath)
+                    if (!localDir.exists()) {
+                        localDir.mkdirs()
+                    }
+
+                    val db = DatabaseHandler(activity.applicationContext)
+                    val taskTitle = "Obsidian (${targetRemote.name})"
+                    val existingTask = db.allTasks.firstOrNull {
+                        it.title == taskTitle || (it.localPath == localPath && it.remoteId == targetRemote.name)
+                    }
+                    val savedTask: Task
+                    if (existingTask != null) {
+                        existingTask.title = taskTitle
+                        existingTask.remoteId = targetRemote.name
+                        existingTask.remoteType = targetRemote.type
+                        existingTask.remotePath = remotePath
+                        existingTask.localPath = localPath
+                        existingTask.direction = SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL
+                        existingTask.wifionly = false
+                        db.updateTask(existingTask)
+                        savedTask = existingTask
+                    } else {
+                        val t = Task(-1L).apply {
+                            title = taskTitle
+                            remoteId = targetRemote.name
+                            remoteType = targetRemote.type
+                            this.remotePath = remotePath
+                            this.localPath = localPath
+                            direction = SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL
+                            wifionly = false
+                        }
+                        savedTask = db.createTask(t)
+                    }
+
+                    val triggerTitle = "Автосинхронизация $taskTitle"
+                    val existingTrigger = db.allTrigger.firstOrNull { it.triggerTarget == savedTask.id }
+                    val savedTrigger: Trigger
+                    if (existingTrigger != null) {
+                        existingTrigger.title = triggerTitle
+                        existingTrigger.type = Trigger.TRIGGER_TYPE_INTERVAL
+                        existingTrigger.time = intervalMin
+                        existingTrigger.isEnabled = true
+                        db.updateTrigger(existingTrigger)
+                        savedTrigger = existingTrigger
+                    } else {
+                        val tr = Trigger(Trigger.TRIGGER_ID_DOESNTEXIST).apply {
+                            title = triggerTitle
+                            type = Trigger.TRIGGER_TYPE_INTERVAL
+                            time = intervalMin
+                            triggerTarget = savedTask.id
+                            isEnabled = true
+                        }
+                        savedTrigger = db.createTrigger(tr)
+                    }
+
+                    TriggerService(activity.applicationContext).queueSingleTrigger(savedTrigger)
+                    SyncManager(activity.applicationContext).queue(savedTask)
+
+                    MaterialAlertDialogBuilder(activity, R.style.RoundedCornersDialog)
+                        .setTitle("Синхронизация запущена")
+                        .setMessage(
+                            "Папка на телефоне:\n$localPath\n\n" +
+                            "Откройте её в Obsidian как хранилище.\n" +
+                            "Обмен с сервером идёт каждые $intervalMin мин. " +
+                            "На Huawei разрешите приложению работу в фоне в настройках батареи."
+                        )
+                        .setPositiveButton("Понятно", null)
+                        .show()
+                } catch (e: Exception) {
+                    Toasty.error(activity, "Ошибка настройки: ${e.message}", Toast.LENGTH_LONG, true).show()
+                }
+            }
+            .setNegativeButton("Отмена", null)
             .show()
     }
 

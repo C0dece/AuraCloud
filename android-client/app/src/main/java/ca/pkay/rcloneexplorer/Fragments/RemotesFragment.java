@@ -121,7 +121,7 @@ public class RemotesFragment extends Fragment implements RemotesRecyclerViewAdap
         View btnObsidian = view.findViewById(R.id.btn_banner_obsidian);
         if (btnObsidian != null) {
             btnObsidian.setOnClickListener(v -> {
-                if (getActivity() != null) AuraQuickConnectHelper.showObsidianGuideDialog(getActivity());
+                if (getActivity() != null) AuraQuickConnectHelper.showObsidianSyncDialog(getActivity());
             });
         }
         View btnBannerQr = view.findViewById(R.id.btn_banner_qr);
