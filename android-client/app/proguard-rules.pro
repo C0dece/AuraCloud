@@ -45,3 +45,9 @@
 # Ed25519 manifest signature verification (uses X509Key fallback only when non-EdDSAPublicKey)
 -dontwarn sun.security.x509.X509Key
 -keep class net.i2p.crypto.eddsa.** { *; }
+
+# ZXing QR scanner
+-keep class com.google.zxing.** { *; }
+-keep class com.journeyapps.barcodescanner.** { *; }
+-dontwarn com.google.zxing.**
+-dontwarn com.journeyapps.barcodescanner.**
