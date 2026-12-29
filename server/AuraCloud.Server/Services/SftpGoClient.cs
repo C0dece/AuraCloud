@@ -1,26 +1,45 @@
+using System.Collections.Concurrent;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using AuraCloud.Server.Models;
+using Org.BouncyCastle.Crypto.Generators;
 
 namespace AuraCloud.Server.Services;
 
 public sealed class SftpGoClient
 {
+    private static readonly TimeSpan UserCacheTtl = TimeSpan.FromSeconds(5);
     private readonly HttpClient _http;
     private readonly ServerConfig _config;
     private readonly SemaphoreSlim _adminGate = new(1, 1);
+    private readonly ConcurrentDictionary<string, (JsonElement User, DateTimeOffset Expires)> _userCache = new(StringComparer.OrdinalIgnoreCase);
     private string? _adminJwt;
     private DateTimeOffset _adminJwtExpires = DateTimeOffset.MinValue;
 
     public SftpGoClient(ServerConfig config)
     {
         _config = config;
-        _http = new HttpClient
+        var handler = new SocketsHttpHandler
+        {
+            UseProxy = false,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            MaxConnectionsPerServer = 64
+        };
+        _http = new HttpClient(handler)
         {
             BaseAddress = new Uri(config.SftpGoApiUrl.TrimEnd('/')),
             Timeout = TimeSpan.FromSeconds(15)
         };
+    }
+
+    public void InvalidateUserCache(string? username = null)
+    {
+        if (string.IsNullOrWhiteSpace(username))
+            _userCache.Clear();
+        else
+            _userCache.TryRemove(username, out _);
     }
 
     public async Task<string?> AuthenticateUserAsync(string username, string password, string? clientIp, CancellationToken ct)
@@ -41,13 +60,19 @@ public sealed class SftpGoClient
 
     public async Task<JsonElement?> GetUserByAdminAsync(string username, CancellationToken ct)
     {
+        var now = DateTimeOffset.UtcNow;
+        if (_userCache.TryGetValue(username, out var cached) && cached.Expires > now)
+            return cached.User;
+
         var jwt = await GetAdminJwtAsync(ct);
         using var req = new HttpRequestMessage(HttpMethod.Get, $"/api/v2/users/{Uri.EscapeDataString(username)}");
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
         using var resp = await _http.SendAsync(req, ct);
         if (!resp.IsSuccessStatusCode) return null;
         var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
-        return doc.RootElement.Clone();
+        var cloned = doc.RootElement.Clone();
+        _userCache[username] = (cloned, now.Add(UserCacheTtl));
+        return cloned;
     }
 
     public async Task<JsonElement> ListUsersAsync(CancellationToken ct)
@@ -79,7 +104,11 @@ public sealed class SftpGoClient
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
         req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
         using var resp = await _http.SendAsync(req, ct);
-        if (resp.IsSuccessStatusCode) return (true, null);
+        if (resp.IsSuccessStatusCode)
+        {
+            InvalidateUserCache(username);
+            return (true, null);
+        }
         return (false, await resp.Content.ReadAsStringAsync(ct));
     }
 
@@ -89,7 +118,11 @@ public sealed class SftpGoClient
         using var req = new HttpRequestMessage(HttpMethod.Delete, $"/api/v2/users/{Uri.EscapeDataString(username)}");
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
         using var resp = await _http.SendAsync(req, ct);
-        if (resp.IsSuccessStatusCode) return (true, null);
+        if (resp.IsSuccessStatusCode)
+        {
+            InvalidateUserCache(username);
+            return (true, null);
+        }
         return (false, await resp.Content.ReadAsStringAsync(ct));
     }
 
@@ -139,6 +172,8 @@ public sealed class SftpGoClient
         if (!delOk)
             return (false, $"Новый пользователь создан, но не удалось удалить старого: {delErr}");
 
+        InvalidateUserCache(oldUsername);
+        InvalidateUserCache(newUsername);
         return (true, null);
     }
 
@@ -247,6 +282,109 @@ public sealed class SftpGoClient
         return resp.IsSuccessStatusCode;
     }
 
+    public async Task<JsonElement> ListFoldersAsync(CancellationToken ct)
+    {
+        var jwt = await GetAdminJwtAsync(ct);
+        using var req = new HttpRequestMessage(HttpMethod.Get, "/api/v2/folders?limit=500");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        using var resp = await _http.SendAsync(req, ct);
+        if (!resp.IsSuccessStatusCode)
+            return JsonDocument.Parse("[]").RootElement.Clone();
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+        return doc.RootElement.Clone();
+    }
+
+    public async Task<List<Dictionary<string, object>>> EnsureVirtualFoldersPayloadAsync(
+        IReadOnlyList<VirtualFolderDto>? folders,
+        CancellationToken ct)
+    {
+        var result = new List<Dictionary<string, object>>();
+        if (folders is null || folders.Count == 0)
+            return result;
+
+        var jwt = await GetAdminJwtAsync(ct);
+        var existingRaw = await ListFoldersAsync(ct);
+        var byMappedPath = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (existingRaw.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var f in existingRaw.EnumerateArray())
+            {
+                var fname = f.TryGetProperty("name", out var np) ? np.GetString() : null;
+                var mpath = f.TryGetProperty("mapped_path", out var mp) ? mp.GetString() : null;
+                if (!string.IsNullOrWhiteSpace(fname) && !string.IsNullOrWhiteSpace(mpath))
+                {
+                    byMappedPath[NormalizePhysicalKey(mpath)] = fname;
+                }
+            }
+        }
+
+        var usedVirtualPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var vf in folders)
+        {
+            if (string.IsNullOrWhiteSpace(vf.VirtualPath) || string.IsNullOrWhiteSpace(vf.MappedPath))
+                continue;
+
+            var vpath = "/" + vf.VirtualPath.Replace('\\', '/').Trim().Trim('/');
+            if (vpath == "/" || vpath.Split('/').Any(seg => seg is "." or ".."))
+                throw new InvalidOperationException($"Недопустимый виртуальный путь раздела: «{vf.VirtualPath}».");
+            if (!usedVirtualPaths.Add(vpath))
+                throw new InvalidOperationException($"Дублирующийся виртуальный путь раздела: «{vpath}».");
+
+            var mapped = NormalizePhysicalPath(vf.MappedPath);
+            Directory.CreateDirectory(mapped);
+            var key = NormalizePhysicalKey(mapped);
+
+            if (!byMappedPath.TryGetValue(key, out var folderName))
+            {
+                var hashBytes = SHA256.HashData(Encoding.UTF8.GetBytes(key));
+                folderName = "aura_vf_" + Convert.ToHexString(hashBytes)[..12].ToLowerInvariant();
+                var createPayload = new
+                {
+                    name = folderName,
+                    mapped_path = mapped,
+                    description = $"AuraCloud ({vpath})"
+                };
+                using var req = new HttpRequestMessage(HttpMethod.Post, "/api/v2/folders");
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+                req.Content = new StringContent(JsonSerializer.Serialize(createPayload), Encoding.UTF8, "application/json");
+                using var resp = await _http.SendAsync(req, ct);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    var errBody = await resp.Content.ReadAsStringAsync(ct);
+                    // Handle already-existing folder with same name cleanly
+                    if (!errBody.Contains("already exists", StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException($"Не удалось зарегистрировать раздел {mapped}: {errBody}");
+                }
+                byMappedPath[key] = folderName;
+            }
+
+            result.Add(new Dictionary<string, object>
+            {
+                ["name"] = folderName,
+                ["virtual_path"] = vpath,
+                ["quota_size"] = -1,
+                ["quota_files"] = -1
+            });
+        }
+
+        return result;
+    }
+
+    private static string NormalizePhysicalPath(string raw)
+    {
+        var full = Path.GetFullPath(raw.Trim());
+        var root = Path.GetPathRoot(full);
+        return string.Equals(full, root, StringComparison.OrdinalIgnoreCase)
+            ? full
+            : full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    }
+
+    private static string NormalizePhysicalKey(string raw)
+    {
+        var p = NormalizePhysicalPath(raw);
+        return p.ToLowerInvariant();
+    }
+
     public async Task<bool> CheckHealthAsync(CancellationToken ct)
     {
         try
@@ -288,17 +426,85 @@ public sealed class SftpGoClient
         return resp.IsSuccessStatusCode;
     }
 
-    public async Task<HttpResponseMessage> ProxyShareRequestAsync(HttpContext ctx, CancellationToken ct)
+    public async Task<JsonElement?> GetShareByAdminAsync(string shareId, CancellationToken ct)
     {
-        var target = _config.SftpGoApiUrl.TrimEnd('/') + ctx.Request.Path + ctx.Request.QueryString;
-        var req = new HttpRequestMessage(new HttpMethod(ctx.Request.Method), target);
-        if (ctx.Request.ContentLength > 0 || ctx.Request.Method == "POST")
+        if (string.IsNullOrWhiteSpace(shareId))
+            return null;
+
+        var jwt = await GetAdminJwtAsync(ct);
+        using var req = new HttpRequestMessage(HttpMethod.Get, "/api/v2/dumpdata?output-data=1");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        using var resp = await _http.SendAsync(req, ct);
+        if (!resp.IsSuccessStatusCode)
+            return null;
+
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+        if (!doc.RootElement.TryGetProperty("shares", out var sharesEl) || sharesEl.ValueKind != JsonValueKind.Array)
+            return null;
+
+        foreach (var item in sharesEl.EnumerateArray())
         {
-            req.Content = new StreamContent(ctx.Request.Body);
-            if (!string.IsNullOrEmpty(ctx.Request.ContentType))
-                req.Content.Headers.TryAddWithoutValidation("Content-Type", ctx.Request.ContentType);
+            if (item.TryGetProperty("id", out var idEl) &&
+                string.Equals(idEl.GetString(), shareId, StringComparison.Ordinal))
+            {
+                return item.Clone();
+            }
         }
-        return await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        return null;
+    }
+
+    public async Task<bool> VerifySharePasswordAsync(string shareId, string? storedHash, string password, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(storedHash))
+            return true;
+
+        if (storedHash.StartsWith("$2", StringComparison.Ordinal))
+        {
+            try
+            {
+                return OpenBsdBCrypt.CheckPassword(storedHash, password.ToCharArray());
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"/web/shares/{Uri.EscapeDataString(shareId)}");
+            var basic = Convert.ToBase64String(Encoding.UTF8.GetBytes($":{password}"));
+            req.Headers.Authorization = new AuthenticationHeaderValue("Basic", basic);
+            using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (resp.StatusCode is System.Net.HttpStatusCode.OK or System.Net.HttpStatusCode.Found)
+                return true;
+        }
+        catch { }
+        return false;
+    }
+
+    public async Task IncrementShareTokensAsync(string shareId, CancellationToken ct)
+    {
+        try
+        {
+            var share = await GetShareByAdminAsync(shareId, ct);
+            if (share is null)
+                return;
+
+            var dict = new Dictionary<string, object?>();
+            foreach (var prop in share.Value.EnumerateObject())
+                dict[prop.Name] = JsonSerializer.Deserialize<object?>(prop.Value.GetRawText());
+
+            var currentUsed = share.Value.TryGetProperty("used_tokens", out var uEl) && uEl.TryGetInt64(out var u) ? u : 0;
+            dict["used_tokens"] = currentUsed + 1;
+
+            var jwt = await GetAdminJwtAsync(ct);
+            using var req = new HttpRequestMessage(HttpMethod.Post, "/api/v2/loaddata?mode=2");
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+            req.Content = new StringContent(JsonSerializer.Serialize(new { shares = new[] { dict } }), Encoding.UTF8, "application/json");
+            using var _ = await _http.SendAsync(req, ct);
+        }
+        catch { }
     }
 
     private async Task<string> GetAdminJwtAsync(CancellationToken ct)

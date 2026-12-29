@@ -3,6 +3,7 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
 using AuraCloud.Models;
 
@@ -10,7 +11,8 @@ namespace AuraCloud.Services;
 
 /// <summary>
 /// Manages rclone mount + WinFsp lifecycle cleanly without visible console windows.
-/// Uses rclone's local RC HTTP endpoint for graceful unmount on exit.
+/// Uses rclone's local RC HTTP endpoint for graceful unmount on exit and a Win32 Job Object
+/// so Windows terminates rclone immediately if the parent process exits unexpectedly.
 /// </summary>
 public sealed class RcloneMountService : IDisposable
 {
@@ -19,13 +21,24 @@ public sealed class RcloneMountService : IDisposable
     private readonly HttpClient _rcHttp = new() { Timeout = TimeSpan.FromSeconds(5) };
 
     private Process? _mountProcess;
+    private IntPtr _jobHandle;
     private int _rcPort;
     private string? _mountedDrive;
+    private readonly List<(Process Proc, int RcPort, string Drive, string VirtualPath)> _extraMounts = new();
     private readonly List<string> _recentErrors = new();
 
     public bool IsMounted => _mountProcess is { HasExited: false } && !string.IsNullOrEmpty(_mountedDrive);
     public string? MountedDrive => IsMounted ? _mountedDrive : null;
+    public IReadOnlyList<(string Drive, string VirtualPath)> MountedExtraDrives
+    {
+        get
+        {
+            lock (_extraMounts)
+                return _extraMounts.Where(x => !x.Proc.HasExited).Select(x => (x.Drive, x.VirtualPath)).ToList();
+        }
+    }
     public string? ActiveRouteLabel { get; private set; }
+    public string? LastMountWarning { get; private set; }
 
     public static async Task<bool> IsTcpReachableAsync(string? host, int port, int timeoutMs = 450)
     {
@@ -137,6 +150,8 @@ public sealed class RcloneMountService : IDisposable
                 ?? throw new InvalidOperationException("Не найден rclone.exe рядом с приложением или в PATH.");
             if (!IsWinFspInstalled())
                 throw new InvalidOperationException("Не найден драйвер WinFsp. Установите WinFsp и повторите попытку.");
+
+            CleanupOrphanedAuraCloudRclone();
             if (string.IsNullOrWhiteSpace(settings.Username) || string.IsNullOrWhiteSpace(password))
                 throw new InvalidOperationException("Укажите логин и пароль во вкладке «Подключение».");
             if (settings.Protocol == MountProtocol.Sftp && string.IsNullOrWhiteSpace(settings.SftpHost))
@@ -156,105 +171,87 @@ public sealed class RcloneMountService : IDisposable
             }
 
             StateChanged?.Invoke(ConnectionState.Connecting, $"Подключение диска {drive}...");
+            LastMountWarning = null;
 
             var obscuredPass = await ObscurePasswordAsync(rcloneExe, password, ct);
-            var rcPort = GetFreeLoopbackPort();
-            var cacheDir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "AuraCloud",
-                "vfs-cache");
+            var cacheDir = GetVfsCacheDirectory(settings);
             Directory.CreateDirectory(cacheDir);
             var vfsMode = settings.VfsCacheMode == "full" ? "full" : "writes";
+            var cacheMaxGb = Math.Clamp(settings.VfsCacheMaxSizeGb, 5, 500);
 
-            var useLan = settings.Protocol == MountProtocol.Sftp
-                && settings.PreferLan
-                && !string.IsNullOrWhiteSpace(settings.LanHost)
-                && await IsTcpReachableAsync(settings.LanHost, settings.SftpPort);
-            var effectiveSftpHost = useLan ? settings.LanHost.Trim() : settings.SftpHost.Trim();
+            var (effectiveSftpHost, useLan) = await ResolveSftpEndpointAsync(settings);
             ActiveRouteLabel = settings.Protocol == MountProtocol.Sftp
                 ? (useLan ? $"Локальная сеть • {effectiveSftpHost}:{settings.SftpPort}" : $"Интернет • {effectiveSftpHost}:{settings.SftpPort}")
                 : $"WebDAV • {settings.WebDavUrl}";
 
-            var psi = new ProcessStartInfo
-            {
-                FileName = rcloneExe,
-                Arguments = $"mount auracloud: {drive} --config NUL --vfs-cache-mode {vfsMode} --vfs-write-back 1s --cache-dir \"{cacheDir}\" --volname AuraCloud --rc --rc-addr 127.0.0.1:{rcPort} --rc-no-auth --dir-cache-time 30s --poll-interval 15s",
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardError = true,
-                RedirectStandardOutput = true,
-                StandardErrorEncoding = Utf8NoBom,
-                StandardOutputEncoding = Utf8NoBom
-            };
-            ApplyRcloneEnv(psi, settings, effectiveSftpHost, obscuredPass);
-
-            _recentErrors.Clear();
-            var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
-            proc.ErrorDataReceived += (_, e) =>
-            {
-                if (!string.IsNullOrWhiteSpace(e.Data))
-                {
-                    lock (_recentErrors)
-                    {
-                        _recentErrors.Add(e.Data);
-                        if (_recentErrors.Count > 25)
-                            _recentErrors.RemoveAt(0);
-                    }
-                }
-            };
-            proc.OutputDataReceived += (_, _) => { };
-            proc.Exited += (_, _) =>
-            {
-                if (_mountProcess == proc)
-                {
-                    var wasDrive = _mountedDrive;
-                    _mountProcess = null;
-                    _mountedDrive = null;
-                    _rcPort = 0;
-                    if (!string.IsNullOrEmpty(wasDrive))
-                    {
-                        StateChanged?.Invoke(ConnectionState.Disconnected, "Диск отключён");
-                    }
-                }
-            };
-
-            if (!proc.Start())
-                throw new InvalidOperationException("Не удалось запустить процесс rclone.");
-
-            proc.BeginErrorReadLine();
-            proc.BeginOutputReadLine();
+            var (proc, rcPort) = await LaunchMountInstanceAsync(
+                rcloneExe,
+                remoteSubPath: "/",
+                drive: drive,
+                volName: "AuraCloud",
+                vfsMode: vfsMode,
+                cacheMaxGb: cacheMaxGb,
+                cacheDir: cacheDir,
+                settings: settings,
+                effectiveSftpHost: effectiveSftpHost,
+                obscuredPass: obscuredPass,
+                isPrimary: true,
+                ct: ct);
 
             _mountProcess = proc;
             _rcPort = rcPort;
             _mountedDrive = drive;
 
-            var rootPath = $"{drive}\\";
-            var deadline = DateTime.UtcNow.AddSeconds(15);
-            while (DateTime.UtcNow < deadline)
+            // Mount optional extra partition letters
+            var warnings = new List<string>();
+            var usedDrives = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { drive };
+            foreach (var extra in settings.ExtraMounts.Where(m => m.Enabled && !string.IsNullOrWhiteSpace(m.DriveLetter) && !string.IsNullOrWhiteSpace(m.VirtualPath)))
             {
-                ct.ThrowIfCancellationRequested();
-                if (proc.HasExited)
+                var exDrive = SettingsAndSecrets.NormalizeDriveLetter(extra.DriveLetter);
+                if (!usedDrives.Add(exDrive))
                 {
-                    var err = GetRecentErrors();
-                    _mountProcess = null;
-                    _mountedDrive = null;
-                    _rcPort = 0;
-                    throw new InvalidOperationException(string.IsNullOrWhiteSpace(err)
-                        ? $"rclone завершился с кодом {proc.ExitCode}."
-                        : $"Ошибка монтирования rclone: {err}");
+                    warnings.Add($"Раздел «{extra.Label}»: буква {exDrive} дублируется.");
+                    continue;
+                }
+                if (DriveInfo.GetDrives().Any(d => d.Name.StartsWith(exDrive, StringComparison.OrdinalIgnoreCase)))
+                {
+                    warnings.Add($"Раздел «{extra.Label}»: буква {exDrive} уже занята.");
+                    continue;
                 }
 
-                if (Directory.Exists(rootPath))
+                try
                 {
-                    StateChanged?.Invoke(ConnectionState.Connected, $"Подключено ({drive})");
-                    return;
+                    var labelClean = string.IsNullOrWhiteSpace(extra.Label) ? "Раздел" : extra.Label.Trim();
+                    var safeVol = $"AuraCloud ({labelClean})".Replace("\"", "");
+                    var (exProc, exRc) = await LaunchMountInstanceAsync(
+                        rcloneExe,
+                        remoteSubPath: extra.VirtualPath,
+                        drive: exDrive,
+                        volName: safeVol,
+                        vfsMode: vfsMode,
+                        cacheMaxGb: cacheMaxGb,
+                        cacheDir: cacheDir,
+                        settings: settings,
+                        effectiveSftpHost: effectiveSftpHost,
+                        obscuredPass: obscuredPass,
+                        isPrimary: false,
+                        ct: ct);
+                    lock (_extraMounts)
+                        _extraMounts.Add((exProc, exRc, exDrive, extra.VirtualPath));
                 }
-
-                await Task.Delay(250, ct);
+                catch (Exception ex)
+                {
+                    warnings.Add($"Раздел «{extra.Label}» ({exDrive}): {ex.Message}");
+                }
             }
 
-            await UnmountInternalAsync();
-            throw new TimeoutException($"Диск {drive} не появился в течение 15 секунд. {GetRecentErrors()}");
+            if (warnings.Count > 0)
+                LastMountWarning = string.Join(" ", warnings);
+
+            var extraSummary = MountedExtraDrives.Count > 0
+                ? $", +{string.Join(", ", MountedExtraDrives.Select(e => e.Drive))}"
+                : string.Empty;
+            StateChanged?.Invoke(ConnectionState.Connected, $"Подключено ({drive}{extraSummary})");
         }
         catch (Exception ex)
         {
@@ -265,6 +262,105 @@ public sealed class RcloneMountService : IDisposable
         {
             _gate.Release();
         }
+    }
+
+    private async Task<(Process Proc, int RcPort)> LaunchMountInstanceAsync(
+        string rcloneExe,
+        string remoteSubPath,
+        string drive,
+        string volName,
+        string vfsMode,
+        int cacheMaxGb,
+        string cacheDir,
+        AppSettings settings,
+        string effectiveSftpHost,
+        string obscuredPass,
+        bool isPrimary,
+        CancellationToken ct)
+    {
+        var rcPort = GetFreeLoopbackPort();
+        var sub = (remoteSubPath ?? "/").Replace('\\', '/').Trim('/');
+        var remoteSpec = string.IsNullOrEmpty(sub) ? "auracloud:" : $"auracloud:{sub}";
+        var bufferSize = "32M";
+        var extraVfsFlags = vfsMode == "full"
+            ? "--vfs-read-chunk-streams 4 --vfs-read-ahead 32M --vfs-cache-min-free-space 4G"
+            : "--vfs-read-chunk-streams 2";
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = rcloneExe,
+            Arguments = $"mount \"{remoteSpec}\" {drive} --config NUL --network-mode --vfs-cache-mode {vfsMode} --vfs-write-back 1s --vfs-cache-max-age 72h --vfs-cache-max-size {cacheMaxGb}G --vfs-fast-fingerprint --vfs-read-chunk-size 4M --vfs-read-chunk-size-limit 16M --vfs-read-wait 20ms {extraVfsFlags} --buffer-size {bufferSize} --transfers 8 --checkers 8 --low-level-retries 50 --retries 10 --retries-sleep 2s --contimeout 30s --timeout 5m --dir-cache-time 2m --attr-timeout 15s --poll-interval 0 --cache-dir \"{cacheDir}\" --volname \"{volName}\" --rc --rc-addr 127.0.0.1:{rcPort} --rc-no-auth",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardError = true,
+            RedirectStandardOutput = true,
+            StandardErrorEncoding = Utf8NoBom,
+            StandardOutputEncoding = Utf8NoBom
+        };
+        ApplyRcloneEnv(psi, settings, effectiveSftpHost, obscuredPass);
+
+        if (isPrimary)
+            _recentErrors.Clear();
+
+        var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
+        proc.ErrorDataReceived += (_, e) =>
+        {
+            if (!string.IsNullOrWhiteSpace(e.Data))
+            {
+                lock (_recentErrors)
+                {
+                    _recentErrors.Add(e.Data);
+                    if (_recentErrors.Count > 25)
+                        _recentErrors.RemoveAt(0);
+                }
+            }
+        };
+        proc.OutputDataReceived += (_, _) => { };
+        if (isPrimary)
+        {
+            proc.Exited += (_, _) =>
+            {
+                if (_mountProcess == proc)
+                {
+                    var wasDrive = _mountedDrive;
+                    _mountProcess = null;
+                    _mountedDrive = null;
+                    _rcPort = 0;
+                    if (!string.IsNullOrEmpty(wasDrive))
+                        StateChanged?.Invoke(ConnectionState.Disconnected, "Диск отключён");
+                }
+            };
+        }
+
+        if (!proc.Start())
+            throw new InvalidOperationException("Не удалось запустить процесс rclone.");
+
+        AttachKillOnCloseJob(proc);
+        proc.BeginErrorReadLine();
+        proc.BeginOutputReadLine();
+
+        var rootPath = $"{drive}\\";
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        while (DateTime.UtcNow < deadline)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (proc.HasExited)
+            {
+                var err = GetRecentErrors();
+                proc.Dispose();
+                throw new InvalidOperationException(string.IsNullOrWhiteSpace(err)
+                    ? $"rclone завершился с кодом {proc.ExitCode}."
+                    : $"Ошибка монтирования rclone: {err}");
+            }
+
+            if (Directory.Exists(rootPath))
+                return (proc, rcPort);
+
+            await Task.Delay(250, ct);
+        }
+
+        await StopProcessAsync(proc, rcPort);
+        throw new TimeoutException($"Диск {drive} не появился в течение 15 секунд. {GetRecentErrors()}");
     }
 
     public async Task UnmountAsync()
@@ -296,7 +392,9 @@ public sealed class RcloneMountService : IDisposable
                 FreeBytes = Math.Max(0, total - used),
                 Source = "Квота пользователя (AuraCloud)",
                 UserDescription = apiCheck.Description,
-                ApiReachable = true
+                ApiReachable = true,
+                Disks = apiCheck.Disks ?? new(),
+                Mounts = apiCheck.Mounts ?? new()
             };
         }
 
@@ -309,9 +407,13 @@ public sealed class RcloneMountService : IDisposable
                 TotalBytes = total,
                 UsedBytes = Math.Max(0, total - free),
                 FreeBytes = free,
-                Source = "Диск сервера (AuraCloud)",
+                Source = apiCheck.Disks is { Count: > 1 }
+                    ? $"Диски сервера ({apiCheck.Disks.Count})"
+                    : "Диск сервера (AuraCloud)",
                 UserDescription = apiCheck.Description,
-                ApiReachable = true
+                ApiReachable = true,
+                Disks = apiCheck.Disks ?? new(),
+                Mounts = apiCheck.Mounts ?? new()
             };
         }
 
@@ -352,12 +454,24 @@ public sealed class RcloneMountService : IDisposable
         _mountedDrive = null;
         _rcPort = 0;
 
-        if (proc is null)
+        List<(Process Proc, int RcPort, string Drive, string VirtualPath)> extras;
+        lock (_extraMounts)
         {
-            StateChanged?.Invoke(ConnectionState.Disconnected, "Отключено");
-            return;
+            extras = _extraMounts.ToList();
+            _extraMounts.Clear();
         }
 
+        foreach (var ex in extras)
+            await StopProcessAsync(ex.Proc, ex.RcPort);
+
+        if (proc is not null)
+            await StopProcessAsync(proc, rcPort);
+
+        StateChanged?.Invoke(ConnectionState.Disconnected, "Отключено");
+    }
+
+    private async Task StopProcessAsync(Process proc, int rcPort)
+    {
         try
         {
             if (!proc.HasExited && rcPort > 0)
@@ -369,9 +483,7 @@ public sealed class RcloneMountService : IDisposable
                     using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                     await proc.WaitForExitAsync(cts.Token);
                 }
-                catch
-                {
-                }
+                catch { }
             }
 
             if (!proc.HasExited)
@@ -380,14 +492,8 @@ public sealed class RcloneMountService : IDisposable
                 proc.WaitForExit(3000);
             }
         }
-        catch
-        {
-        }
-        finally
-        {
-            proc.Dispose();
-            StateChanged?.Invoke(ConnectionState.Disconnected, "Отключено");
-        }
+        catch { }
+        finally { proc.Dispose(); }
     }
 
     public void ForceUnmountSync()
@@ -398,9 +504,25 @@ public sealed class RcloneMountService : IDisposable
         _mountedDrive = null;
         _rcPort = 0;
 
-        if (proc is null || proc.HasExited)
+        List<(Process Proc, int RcPort, string Drive, string VirtualPath)> extras;
+        lock (_extraMounts)
         {
-            proc?.Dispose();
+            extras = _extraMounts.ToList();
+            _extraMounts.Clear();
+        }
+
+        foreach (var ex in extras)
+            StopProcessSync(ex.Proc, ex.RcPort);
+
+        if (proc is not null)
+            StopProcessSync(proc, rcPort);
+    }
+
+    private void StopProcessSync(Process proc, int rcPort)
+    {
+        if (proc.HasExited)
+        {
+            proc.Dispose();
             return;
         }
 
@@ -414,9 +536,7 @@ public sealed class RcloneMountService : IDisposable
                     return;
             }
         }
-        catch
-        {
-        }
+        catch { }
 
         try
         {
@@ -426,16 +546,69 @@ public sealed class RcloneMountService : IDisposable
                 proc.WaitForExit(2000);
             }
         }
-        catch
+        catch { }
+        finally { proc.Dispose(); }
+    }
+
+    public static string GetVfsCacheDirectory(AppSettings? settings = null)
+    {
+        if (!string.IsNullOrWhiteSpace(settings?.VfsCacheDir))
+            return Path.GetFullPath(settings.VfsCacheDir.Trim());
+
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "AuraCloud",
+            "vfs-cache");
+    }
+
+    public static long GetVfsCacheUsedBytes(AppSettings? settings = null)
+    {
+        var dir = GetVfsCacheDirectory(settings);
+        if (!Directory.Exists(dir)) return 0;
+        long total = 0;
+        try
         {
+            foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+            {
+                try { total += new FileInfo(file).Length; } catch { }
+            }
+        }
+        catch { }
+        return total;
+    }
+
+    public async Task ClearVfsCacheAsync(AppSettings? settings = null)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            if (IsMounted)
+                throw new InvalidOperationException("Сначала отключите диск, затем очистите кэш.");
+
+            var dir = GetVfsCacheDirectory(settings);
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, recursive: true);
+                Directory.CreateDirectory(dir);
+            }
         }
         finally
         {
-            proc.Dispose();
+            _gate.Release();
         }
     }
 
-    private static async Task<string> ObscurePasswordAsync(string rcloneExe, string password, CancellationToken ct)
+    internal static async Task<(string EffectiveHost, bool UsingLan)> ResolveSftpEndpointAsync(AppSettings settings)
+    {
+        var useLan = settings.Protocol == MountProtocol.Sftp
+            && settings.PreferLan
+            && !string.IsNullOrWhiteSpace(settings.LanHost)
+            && await IsTcpReachableAsync(settings.LanHost, settings.SftpPort);
+        var host = useLan ? settings.LanHost.Trim() : settings.SftpHost.Trim();
+        return (host, useLan);
+    }
+
+    internal static async Task<string> ObscurePasswordAsync(string rcloneExe, string password, CancellationToken ct)
     {
         var psi = new ProcessStartInfo
         {
@@ -463,7 +636,7 @@ public sealed class RcloneMountService : IDisposable
         return result;
     }
 
-    private static void ApplyRcloneEnv(ProcessStartInfo psi, AppSettings settings, string effectiveSftpHost, string obscuredPass)
+    internal static void ApplyRcloneEnv(ProcessStartInfo psi, AppSettings settings, string effectiveSftpHost, string obscuredPass)
     {
         psi.EnvironmentVariables["RCLONE_CONFIG_AURACLOUD_USER"] = settings.Username.Trim();
         psi.EnvironmentVariables["RCLONE_CONFIG_AURACLOUD_PASS"] = obscuredPass;
@@ -474,6 +647,13 @@ public sealed class RcloneMountService : IDisposable
             psi.EnvironmentVariables["RCLONE_CONFIG_AURACLOUD_HOST"] = effectiveSftpHost;
             psi.EnvironmentVariables["RCLONE_CONFIG_AURACLOUD_PORT"] = settings.SftpPort.ToString();
             psi.EnvironmentVariables["RCLONE_CONFIG_AURACLOUD_KNOWN_HOSTS_FILE"] = "none";
+            psi.EnvironmentVariables["RCLONE_CONFIG_AURACLOUD_SHELL_TYPE"] = "none";
+            psi.EnvironmentVariables["RCLONE_CONFIG_AURACLOUD_CHUNK_SIZE"] = "256k";
+            psi.EnvironmentVariables["RCLONE_CONFIG_AURACLOUD_CONCURRENCY"] = "16";
+            psi.EnvironmentVariables["RCLONE_CONFIG_AURACLOUD_DISABLE_HASHCHECK"] = "true";
+            psi.EnvironmentVariables["RCLONE_CONFIG_AURACLOUD_IDLE_TIMEOUT"] = "0";
+            psi.EnvironmentVariables["RCLONE_CONFIG_AURACLOUD_MULTITHREAD_UPLOAD"] = "true";
+            psi.EnvironmentVariables["RCLONE_CONFIG_AURACLOUD_CIPHERS"] = "aes128-gcm@openssh.com aes256-gcm@openssh.com aes128-ctr aes256-ctr chacha20-poly1305@openssh.com";
         }
         else
         {
@@ -498,9 +678,126 @@ public sealed class RcloneMountService : IDisposable
         }
     }
 
+    public static void CleanupOrphanedAuraCloudRclone()
+    {
+        var bundledExe = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "rclone", "rclone.exe"));
+        var siblingExe = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "rclone.exe"));
+        foreach (var p in Process.GetProcessesByName("rclone"))
+        {
+            try
+            {
+                var path = p.MainModule?.FileName;
+                if (!string.IsNullOrEmpty(path) &&
+                    (string.Equals(Path.GetFullPath(path), bundledExe, StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(Path.GetFullPath(path), siblingExe, StringComparison.OrdinalIgnoreCase)))
+                {
+                    p.Kill(entireProcessTree: true);
+                    p.WaitForExit(2000);
+                }
+            }
+            catch
+            {
+                // Ignore access denied or already exited.
+            }
+            finally
+            {
+                p.Dispose();
+            }
+        }
+    }
+
+    private void AttachKillOnCloseJob(Process proc)
+    {
+        try
+        {
+            if (_jobHandle == IntPtr.Zero)
+            {
+                _jobHandle = CreateJobObject(IntPtr.Zero, null);
+                if (_jobHandle != IntPtr.Zero)
+                {
+                    var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+                    info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                    int length = Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>();
+                    IntPtr ptr = Marshal.AllocHGlobal(length);
+                    try
+                    {
+                        Marshal.StructureToPtr(info, ptr, false);
+                        SetInformationJobObject(_jobHandle, JobObjectExtendedLimitInformation, ptr, (uint)length);
+                    }
+                    finally
+                    {
+                        Marshal.FreeHGlobal(ptr);
+                    }
+                }
+            }
+            if (_jobHandle != IntPtr.Zero)
+                AssignProcessToJobObject(_jobHandle, proc.Handle);
+        }
+        catch
+        {
+            // Non-fatal fallback: ForceUnmountSync still cleans up on normal exit.
+        }
+    }
+
+    private const int JobObjectExtendedLimitInformation = 9;
+    private const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JOBOBJECT_BASIC_LIMIT_INFORMATION
+    {
+        public long PerProcessUserTimeLimit;
+        public long PerJobUserTimeLimit;
+        public uint LimitFlags;
+        public UIntPtr MinimumWorkingSetSize;
+        public UIntPtr MaximumWorkingSetSize;
+        public uint ActiveProcessLimit;
+        public UIntPtr Affinity;
+        public uint PriorityClass;
+        public uint SchedulingClass;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IO_COUNTERS
+    {
+        public ulong ReadOperationCount;
+        public ulong WriteOperationCount;
+        public ulong OtherOperationCount;
+        public ulong ReadTransferCount;
+        public ulong WriteTransferCount;
+        public ulong OtherTransferCount;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    {
+        public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
+        public IO_COUNTERS IoInfo;
+        public UIntPtr ProcessMemoryLimit;
+        public UIntPtr JobMemoryLimit;
+        public UIntPtr PeakProcessMemoryUsed;
+        public UIntPtr PeakJobMemoryUsed;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateJobObject(IntPtr lpJobAttributes, string? lpName);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetInformationJobObject(IntPtr hJob, int infoType, IntPtr lpJobObjectInfo, uint cbJobObjectInfoLength);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool AssignProcessToJobObject(IntPtr hJob, IntPtr hProcess);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr hObject);
+
     public void Dispose()
     {
         ForceUnmountSync();
+        if (_jobHandle != IntPtr.Zero)
+        {
+            CloseHandle(_jobHandle);
+            _jobHandle = IntPtr.Zero;
+        }
         _rcHttp.Dispose();
         _gate.Dispose();
     }

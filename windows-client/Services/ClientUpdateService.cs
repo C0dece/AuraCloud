@@ -139,10 +139,10 @@ public sealed class ClientUpdateService : IDisposable
         var script = $@"
 $ErrorActionPreference = 'Stop'
 Wait-Process -Id {pid} -Timeout 15 -ErrorAction SilentlyContinue
-Start-Sleep -Milliseconds 400
-Expand-Archive -Path '{zipPath}' -DestinationPath '{installDir}' -Force
-Start-Process -FilePath '{Path.Combine(installDir, exeName)}'
-Remove-Item -Recurse -Force '{workDir}' -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 700
+Expand-Archive -Path '{zipPath.Replace("'", "''")}' -DestinationPath '{installDir.Replace("'", "''")}' -Force
+Start-Process -FilePath '{Path.Combine(installDir, exeName).Replace("'", "''")}'
+Remove-Item -Recurse -Force '{workDir.Replace("'", "''")}' -ErrorAction SilentlyContinue
 ";
         await File.WriteAllTextAsync(scriptPath, script, Encoding.UTF8, ct);
 

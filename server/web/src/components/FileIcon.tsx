@@ -6,12 +6,15 @@ import {
   FileImage,
   FileText,
   FileVideo,
-  Folder
+  Folder,
+  HardDrive
 } from "lucide-react";
 import type { FileCategory } from "../types";
 
 export function FileIcon({ category, size = 18 }: { category: FileCategory; size?: number }) {
   switch (category) {
+    case "drive":
+      return <HardDrive size={size} className="file-icon folder" strokeWidth={1.75} />;
     case "folder":
       return <Folder size={size} className="file-icon folder" strokeWidth={1.75} />;
     case "image":

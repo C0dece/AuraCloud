@@ -1,60 +1,94 @@
 <?xml version="1.0" encoding="utf-8"?>
 <androidx.coordinatorlayout.widget.CoordinatorLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:paddingLeft="16dp"
-    android:paddingRight="16dp">
+    android:paddingLeft="24dp"
+    android:paddingRight="24dp">
 
-    <RelativeLayout
-        android:layout_width="wrap_content"
+    <LinearLayout
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="center">
+        android:layout_gravity="center"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:maxWidth="400dp">
 
         <ImageView
             android:id="@+id/empty_state_ic"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_alignParentTop="true"
-            android:layout_centerHorizontal="true"
-            android:contentDescription="@string/empty_state_icon"
-            android:src="@drawable/ic_empty_box" />
+            android:layout_width="84dp"
+            android:layout_height="84dp"
+            android:contentDescription="@string/app_icon"
+            android:src="@mipmap/ic_launcher" />
 
         <TextView
             android:id="@+id/empty_state_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_below="@+id/empty_state_ic"
-            android:layout_centerHorizontal="true"
-            android:text="@string/ooops"
-            android:textSize="30sp"
+            android:layout_marginTop="16dp"
+            android:gravity="center"
+            android:text="Подключите диск AuraCloud"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="22sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/empty_state_message"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_below="@+id/empty_state_title"
-            android:layout_centerHorizontal="true"
             android:layout_marginTop="8dp"
             android:gravity="center"
-            android:text="@string/no_config_found" />
+            android:lineSpacingExtra="2dp"
+            android:text="Отсканируйте QR-код с сервера или войдите по адресу — сетевой диск сразу появится в Файлах и в Obsidian."
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="14sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_quick_qr"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="24dp"
+            android:text="Сканировать QR-код"
+            app:cornerRadius="10dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_quick_paste"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="10dp"
+            android:text="Вставить ссылку из буфера"
+            app:cornerRadius="10dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_quick_login"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="10dp"
+            android:text="Войти по адресу и паролю"
+            app:cornerRadius="10dp" />
 
         <Button
             android:id="@+id/empty_state_btn"
+            style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_below="@+id/empty_state_message"
-            android:layout_centerHorizontal="true"
-            android:layout_marginTop="16dp"
-            android:text="@string/import_configuration"/>
-    </RelativeLayout>
+            android:layout_marginTop="12dp"
+            android:text="@string/import_configuration"
+            android:textSize="13sp" />
+    </LinearLayout>
 
     <com.leinardi.android.speeddial.SpeedDialView
         android:id="@+id/fab_empty_config"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
+        android:layout_margin="16dp"
+        app:sdMainFabClosedBackgroundColor="?attr/colorPrimary"
+        app:sdMainFabClosedIconColor="?attr/colorOnPrimary"
+        app:sdMainFabOpenedBackgroundColor="?attr/colorPrimary"
+        app:sdMainFabOpenedIconColor="?attr/colorOnPrimary"
         app:sdMainFabClosedSrc="@drawable/ic_add" />
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

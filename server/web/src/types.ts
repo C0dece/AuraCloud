@@ -2,11 +2,36 @@ export type ThemeMode = "dark" | "light" | "system";
 
 export type NavSection =
   | "files"
+  | "passwords"
   | "shares"
   | "connect"
   | "admin-users"
   | "admin-activity"
   | "admin-system";
+
+export interface VirtualFolderDto {
+  virtualPath: string;
+  mappedPath: string;
+  name?: string | null;
+}
+
+export interface DiskSpaceInfoDto {
+  root: string;
+  label: string;
+  totalBytes: number;
+  freeBytes: number;
+  usedBytes: number;
+  mounts: string[];
+}
+
+export interface MountPointDto {
+  name: string;
+  virtualPath: string;
+  mappedPath: string;
+  driveRoot: string;
+  totalBytes: number;
+  freeBytes: number;
+}
 
 export interface UserSessionInfo {
   username: string;
@@ -16,6 +41,7 @@ export interface UserSessionInfo {
   quotaSize: number;
   usedQuotaSize: number;
   description?: string | null;
+  virtualFolders: VirtualFolderDto[];
 }
 
 export interface PublicEndpoints {
@@ -23,6 +49,8 @@ export interface PublicEndpoints {
   webDavUrl: string;
   sftpHost: string;
   sftpPort: number;
+  lanHost?: string | null;
+  lanWebUrl?: string | null;
 }
 
 export interface MeResponse {
@@ -32,6 +60,7 @@ export interface MeResponse {
 }
 
 export type FileCategory =
+  | "drive"
   | "folder"
   | "image"
   | "video"
@@ -56,6 +85,8 @@ export interface StorageStats {
   usedBytes: number;
   diskTotalBytes: number;
   diskFreeBytes: number;
+  disks?: DiskSpaceInfoDto[];
+  mounts?: MountPointDto[];
   version: string;
 }
 
@@ -88,6 +119,7 @@ export interface AdminUserDto {
   username: string;
   status: number;
   homeDir: string;
+  virtualFolders: VirtualFolderDto[];
   quotaSize: number;
   quotaGb: number;
   usedQuotaSize: number;
@@ -95,6 +127,9 @@ export interface AdminUserDto {
   permissionPreset: "full" | "readwrite" | "readonly";
   isPortalAdmin: boolean;
   description?: string | null;
+  hasVault?: boolean;
+  hasRecoveryKey?: boolean;
+  vaultRevision?: number;
 }
 
 export interface DefenderHostDto {
@@ -118,6 +153,7 @@ export interface AdminActivityDto {
   storageRoot: string;
   diskTotalBytes: number;
   diskFreeBytes: number;
+  disks?: DiskSpaceInfoDto[];
   connections: ActiveConnectionDto[];
   defender: DefenderHostDto[];
 }
@@ -132,4 +168,19 @@ export interface UpdateCheckResult {
   sha256?: string | null;
   signatureVerified: boolean;
   error?: string | null;
+}
+
+export interface ServerDriveDto {
+  root: string;
+  label: string;
+  driveType: string;
+  totalBytes: number;
+  freeBytes: number;
+}
+
+export interface ServerBrowseDto {
+  drives: ServerDriveDto[];
+  currentPath: string;
+  parentPath?: string | null;
+  directories: Array<{ name: string; fullPath: string }>;
 }

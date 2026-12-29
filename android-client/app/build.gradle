@@ -226,4 +226,7 @@ dependencies {
 
     // Ed25519 manifest signature verification for GitHub Releases
     implementation 'net.i2p.crypto:eddsa:0.3.0'
+
+    // Built-in QR code scanner for instant AuraCloud device pairing
+    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
 }

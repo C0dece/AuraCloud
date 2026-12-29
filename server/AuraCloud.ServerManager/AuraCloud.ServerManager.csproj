@@ -24,10 +24,16 @@
     <Page Include="..\..\windows-client\Themes\DarkColors.xaml" Link="Themes\DarkColors.xaml" />
     <Page Include="..\..\windows-client\Themes\LightColors.xaml" Link="Themes\LightColors.xaml" />
     <Page Include="..\..\windows-client\Themes\Styles.xaml" Link="Themes\Styles.xaml" />
+    <Page Include="..\..\windows-client\Controls\PasswordsPanel.xaml" Link="Controls\PasswordsPanel.xaml" />
   </ItemGroup>
 
   <ItemGroup>
     <Compile Include="..\..\windows-client\Services\ThemeService.cs" Link="Services\ThemeService.cs" />
+    <Compile Include="..\..\windows-client\Models\VaultModels.cs" Link="Models\VaultModels.cs" />
+    <Compile Include="..\..\windows-client\Services\VaultCryptoService.cs" Link="Services\VaultCryptoService.cs" />
+    <Compile Include="..\..\windows-client\Controls\PasswordsPanel.xaml.cs" Link="Controls\PasswordsPanel.xaml.cs" />
+    <Compile Include="..\AuraCloud.Server\Models\ServerModels.cs" Link="Models\ServerModels.cs" />
+    <Compile Include="..\AuraCloud.Server\Services\CloudDataService.cs" Link="Services\CloudDataService.cs" />
     <Compile Include="..\..\windows-client\Models\AppModels.cs" Link="Models\SharedThemeModel.cs" Condition="false" />
   </ItemGroup>
 

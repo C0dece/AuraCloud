@@ -48,6 +48,7 @@ import ca.pkay.rcloneexplorer.Rclone;
 import ca.pkay.rcloneexplorer.RecyclerViewAdapters.RemotesRecyclerViewAdapter;
 import ca.pkay.rcloneexplorer.RemoteConfig.RemoteConfig;
 import ca.pkay.rcloneexplorer.util.ActivityHelper;
+import ca.pkay.rcloneexplorer.util.AuraQuickConnectHelper;
 import jp.wasabeef.recyclerview.animators.LandingAnimator;
 
 public class RemotesFragment extends Fragment implements RemotesRecyclerViewAdapter.OnRemoteOptionsClick {
@@ -117,6 +118,19 @@ public class RemotesFragment extends Fragment implements RemotesRecyclerViewAdap
         recyclerViewAdapter = new RemotesRecyclerViewAdapter(remotes, remoteClickListener, this);
         recyclerView.setAdapter(recyclerViewAdapter);
 
+        View btnObsidian = view.findViewById(R.id.btn_banner_obsidian);
+        if (btnObsidian != null) {
+            btnObsidian.setOnClickListener(v -> {
+                if (getActivity() != null) AuraQuickConnectHelper.showObsidianGuideDialog(getActivity());
+            });
+        }
+        View btnBannerQr = view.findViewById(R.id.btn_banner_qr);
+        if (btnBannerQr != null) {
+            btnBannerQr.setOnClickListener(v -> {
+                if (getActivity() != null) AuraQuickConnectHelper.startQrScanner(getActivity());
+            });
+        }
+
         SpeedDialView speedDialView = view.findViewById(R.id.fab_fragment_remote_list);
         speedDialView.setOnChangeListener(new SpeedDialView.OnChangeListener() {
             @Override
@@ -145,6 +159,12 @@ public class RemotesFragment extends Fragment implements RemotesRecyclerViewAdap
             speedDialView.setVisibility(View.GONE);
             Button btn = view.findViewById(R.id.empty_state_btn);
             btn.setVisibility(View.GONE);
+            View qrBtn = view.findViewById(R.id.btn_quick_qr);
+            if (qrBtn != null) qrBtn.setVisibility(View.GONE);
+            View pasteBtn = view.findViewById(R.id.btn_quick_paste);
+            if (pasteBtn != null) pasteBtn.setVisibility(View.GONE);
+            View loginBtn = view.findViewById(R.id.btn_quick_login);
+            if (loginBtn != null) loginBtn.setVisibility(View.GONE);
             TextView textView = view.findViewById(R.id.empty_state_message);
             String[] abis = Build.SUPPORTED_ABIS;
             if (abis.length >= 2 && (abis[0].equals("arm64-v8a") || abis[0].equals("x86") || abis[0].equals("x86_64"))) {
@@ -158,6 +178,25 @@ public class RemotesFragment extends Fragment implements RemotesRecyclerViewAdap
             textView.setText(R.string.abi_not_supported);
             return view;
         }
+        View qrBtn = view.findViewById(R.id.btn_quick_qr);
+        if (qrBtn != null) {
+            qrBtn.setOnClickListener(v -> {
+                if (getActivity() != null) AuraQuickConnectHelper.startQrScanner(getActivity());
+            });
+        }
+        View pasteBtn = view.findViewById(R.id.btn_quick_paste);
+        if (pasteBtn != null) {
+            pasteBtn.setOnClickListener(v -> {
+                if (getActivity() != null) AuraQuickConnectHelper.connectFromClipboard(getActivity());
+            });
+        }
+        View loginBtn = view.findViewById(R.id.btn_quick_login);
+        if (loginBtn != null) {
+            loginBtn.setOnClickListener(v -> {
+                if (getActivity() != null) AuraQuickConnectHelper.showManualLoginDialog(getActivity());
+            });
+        }
+
         view.findViewById(R.id.empty_state_btn).setOnClickListener(v -> {
             Uri externalConfig;
             if(null != (externalConfig = rclone.searchExternalConfig())){

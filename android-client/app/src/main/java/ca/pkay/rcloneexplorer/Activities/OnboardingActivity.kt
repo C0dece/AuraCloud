@@ -5,11 +5,13 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.enableEdgeToEdge
 import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.fragment.app.Fragment
 import androidx.preference.PreferenceManager
@@ -57,7 +59,6 @@ class OnboardingActivity : AppIntro2(), SlideLeaveInterface, SlideSwitchCallback
     override fun onResume() {
         enableEdgeToEdge()
         super.onResume()
-        setImmersiveMode()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -66,8 +67,12 @@ class OnboardingActivity : AppIntro2(), SlideLeaveInterface, SlideSwitchCallback
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setImmersiveMode()
         showStatusBar(true)
+        setIndicatorColor(
+            selectedIndicatorColor = ContextCompat.getColor(this, R.color.md_theme_dark_primary),
+            unselectedIndicatorColor = Color.parseColor("#475569")
+        )
+        setNextArrowColor(ContextCompat.getColor(this, R.color.md_theme_dark_primary))
 
         mPreferences = PreferenceManager.getDefaultSharedPreferences(this)
         isWizardMode = true
@@ -118,7 +123,7 @@ class OnboardingActivity : AppIntro2(), SlideLeaveInterface, SlideSwitchCallback
                 IdentifiableAppIntroFragment.createInstance(
                     title = getString(R.string.intro_storage_title),
                     description = getString(R.string.intro_storage_description),
-                    imageDrawable = R.drawable.ic_intro_storage,
+                    imageDrawable = R.drawable.ic_intro_storage_vector,
                     backgroundColorRes = color,
                     id = SLIDE_ID_STORAGE,
                     callback = this
@@ -135,22 +140,6 @@ class OnboardingActivity : AppIntro2(), SlideLeaveInterface, SlideSwitchCallback
                         imageDrawable = R.drawable.undraw_post_online,
                         backgroundColorRes = color,
                         id = SLIDE_ID_NOTIFICATIONS,
-                        callback = this
-                    ))
-                switchColor()
-            }
-        }
-
-        //Todo: Check if that build version check can be removed because mPermissions checks it
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if(!mPermissions.grantedAlarms()) {
-                addSlide(
-                    IdentifiableAppIntroFragment.createInstance(
-                        title = getString(R.string.intro_alarms_title),
-                        description = getString(R.string.intro_alarms_description),
-                        imageDrawable = R.drawable.undraw_time_management,
-                        backgroundColorRes = color,
-                        id = SLIDE_ID_ALARMS,
                         callback = this
                     ))
                 switchColor()

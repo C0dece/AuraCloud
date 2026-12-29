@@ -2,10 +2,8 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="@color/md_theme_light_primary" />
-            <corners
-                android:bottomRightRadius="52dp"
-                />
+            <solid android:color="@color/md_theme_light_primaryContainer" />
+            <corners android:bottomRightRadius="32dp" />
         </shape>
     </item>
 </layer-list>

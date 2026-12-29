@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Activity,
-  Cloud,
   FolderOpen,
+  KeyRound,
   Link2,
   LogOut,
   Menu,
@@ -17,6 +17,8 @@ import { api, formatBytes, UnauthorizedError } from "./api";
 import { AdminActivityView, AdminSystemView, AdminUsersView } from "./components/AdminViews";
 import { ConnectView } from "./components/ConnectView";
 import { FilesView } from "./components/FilesView";
+import { PasswordsView } from "./components/PasswordsView";
+import { PublicShareView } from "./components/PublicShareView";
 import { SharesView } from "./components/SharesView";
 import type { NavSection, StorageStats, ThemeMode, UserSessionInfo } from "./types";
 
@@ -40,6 +42,7 @@ export function App() {
 
   const [authState, setAuthState] = useState<"loading" | "guest" | "auth">("loading");
   const [user, setUser] = useState<UserSessionInfo | null>(null);
+  const [publicWebUrl, setPublicWebUrl] = useState<string>("");
   const [stats, setStats] = useState<StorageStats | null>(null);
   const [section, setSection] = useState<NavSection>("files");
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -75,6 +78,7 @@ export function App() {
     try {
       const me = await api.me();
       setUser(me.user);
+      setPublicWebUrl(me.endpoints?.webUrl ?? "");
       setAuthState("auth");
       refreshStats();
     } catch (e) {
@@ -86,9 +90,12 @@ export function App() {
     }
   }, [refreshStats]);
 
+  const publicShareMatch = /^\/web\/shares\/([^/?#]+)/i.exec(window.location.pathname);
+
   useEffect(() => {
+    if (publicShareMatch) return;
     void bootstrap();
-  }, [bootstrap]);
+  }, [bootstrap, Boolean(publicShareMatch)]);
 
   const handleLogin = async (ev: React.FormEvent) => {
     ev.preventDefault();
@@ -121,12 +128,23 @@ export function App() {
 
   const pageTitle: Record<NavSection, string> = {
     files: "Мои файлы",
+    passwords: "Пароли",
     shares: "Общие ссылки",
     connect: "Подключить устройство",
     "admin-users": "Пользователи",
     "admin-activity": "Активность и защита",
     "admin-system": "Система и обновления"
   };
+
+  if (publicShareMatch) {
+    return (
+      <PublicShareView
+        shareId={decodeURIComponent(publicShareMatch[1])}
+        theme={theme}
+        onToggleTheme={toggleThemeQuick}
+      />
+    );
+  }
 
   if (authState === "loading") {
     return (
@@ -144,9 +162,7 @@ export function App() {
         <form className="auth-card" onSubmit={handleLogin}>
           <div className="auth-header">
             <div className="brand-mark">
-              <span className="brand-icon">
-                <Cloud size={18} strokeWidth={1.75} />
-              </span>
+              <img src="/favicon.png" alt="AuraCloud" width={28} height={28} style={{ borderRadius: 7, display: "block" }} />
               <span>AuraCloud</span>
             </div>
             <button
@@ -235,9 +251,7 @@ export function App() {
       <aside className={`sidebar ${mobileMenu ? "open" : ""}`}>
         <div className="sidebar-top">
           <div className="brand-mark">
-            <span className="brand-icon">
-              <Cloud size={18} strokeWidth={1.75} />
-            </span>
+            <img src="/favicon.png" alt="AuraCloud" width={28} height={28} style={{ borderRadius: 7, display: "block" }} />
             <span>AuraCloud</span>
           </div>
 
@@ -267,6 +281,13 @@ export function App() {
               >
                 <FolderOpen size={17} strokeWidth={1.75} />
                 <span>Мои файлы</span>
+              </button>
+              <button
+                className={`nav-item ${section === "passwords" ? "active" : ""}`}
+                onClick={() => selectSection("passwords")}
+              >
+                <KeyRound size={17} strokeWidth={1.75} />
+                <span>Пароли</span>
               </button>
               <button
                 className={`nav-item ${section === "shares" ? "active" : ""}`}
@@ -320,7 +341,11 @@ export function App() {
             <div className="quota-box">
               <div className="quota-row">
                 <span style={{ color: "var(--text-secondary)" }}>
-                  {stats.quotaSize > 0 ? "Квота" : "Диск сервера"}
+                  {stats.quotaSize > 0
+                    ? "Квота"
+                    : stats.disks && stats.disks.length > 1
+                    ? `Диски (${stats.disks.length})`
+                    : "Диск сервера"}
                 </span>
                 <span className="tabular" style={{ fontWeight: 600 }}>
                   {stats.quotaSize > 0
@@ -333,6 +358,20 @@ export function App() {
               <div className="progress-track">
                 <div className="progress-fill" style={{ width: `${usedPct}%` }} />
               </div>
+              {stats.disks && stats.disks.length > 1 && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 8 }}>
+                  {stats.disks.map((d) => (
+                    <div key={d.root} className="quota-row" style={{ fontSize: 11.5 }}>
+                      <span style={{ color: "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {d.label}
+                      </span>
+                      <span className="tabular" style={{ color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
+                        {formatBytes(d.freeBytes)} / {formatBytes(d.totalBytes)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -380,13 +419,24 @@ export function App() {
               onStorageChanged={refreshStats}
             />
           )}
+          {section === "passwords" && (
+            <PasswordsView username={user.username} publicWebUrl={publicWebUrl} notify={notify} />
+          )}
           {section === "shares" && <SharesView notify={notify} />}
           {section === "connect" && <ConnectView notify={notify} />}
           {section === "admin-users" && user.isAdmin && (
             <AdminUsersView currentUsername={user.username} notify={notify} />
           )}
           {section === "admin-activity" && user.isAdmin && <AdminActivityView notify={notify} />}
-          {section === "admin-system" && user.isAdmin && <AdminSystemView notify={notify} />}
+          {section === "admin-system" && user.isAdmin && (
+            <AdminSystemView
+              currentUsername={user.username}
+              notify={notify}
+              onStorageChanged={() => {
+                void bootstrap();
+              }}
+            />
+          )}
         </main>
       </div>
 

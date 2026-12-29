@@ -39,14 +39,16 @@
         <item name="android:textColorPrimary">?attr/colorOnSurface</item>
     </style>
 
-    <style name="MainViewToolbarOverflowMenu" parent="ThemeOverlay.AppCompat.Dark.ActionBar">
+    <style name="MainViewToolbarOverflowMenu" parent="ThemeOverlay.Material3">
         <item name="android:colorBackground">?attr/colorSurfaceVariant</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
         <item name="android:textColorPrimary">?attr/colorOnSurface</item>
     </style>
 
     <style name="FloatingActionButtonMulti">
-        <item name="colorAccent">?attr/colorPrimaryContainer</item>
+        <item name="colorAccent">?attr/colorPrimary</item>
+        <item name="colorSecondary">?attr/colorPrimary</item>
+        <item name="colorOnSecondary">?attr/colorOnPrimary</item>
     </style>
 
     <style name="FileListItem">
@@ -84,7 +86,7 @@
         <item name="android:tint">?attr/colorOnSecondaryContainer</item>
     </style>
 
-    <style name="RoundedCornersDialog" parent="@style/MaterialAlertDialog.MaterialComponents">
+    <style name="RoundedCornersDialog" parent="@style/MaterialAlertDialog.Material3">
         <item name="shapeAppearanceOverlay">@style/ShapeAppearanceOverlay.Dialog.Rounded</item>
         <item name="android:padding">@dimen/dialogPadding</item>
     </style>
@@ -93,6 +95,6 @@
         <item name="cornerSize">@dimen/dialogCornerRadius</item>
     </style>
     <style name="BreadcrumbText" parent="">
-        <item name="android:textColor">@color/md_theme_light_background</item>
+        <item name="android:textColor">?attr/colorOnPrimary</item>
     </style>
 </resources>

@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using AuraCloud.ServerManager.Services;
+using AuraCloud.Services;
 using Net.Codecrete.QrCodeGenerator;
 using SaveFileDialog = Microsoft.Win32.SaveFileDialog;
 
@@ -16,6 +17,8 @@ public partial class ConnectDeviceWindow : Window
     public ConnectDeviceWindow(ServerMonitorService monitor, string username)
     {
         InitializeComponent();
+        var isDark = ThemeService.ResolveIsDark(ServerMonitorService.LoadUiPrefs().Theme);
+        SourceInitialized += (_, _) => ThemeService.ApplyWindowTitleBar(this, isDark);
         _username = username;
         (_connectUrl, _profileJson) = monitor.BuildConnectProfileForUser(username);
 
@@ -37,7 +40,7 @@ public partial class ConnectDeviceWindow : Window
         QrImage.Source = RenderQrDrawing(_connectUrl);
     }
 
-    private static DrawingImage RenderQrDrawing(string text)
+    public static DrawingImage RenderQrDrawing(string text)
     {
         var qr = QrCode.EncodeText(text, QrCode.Ecc.Medium);
         var size = qr.Size;

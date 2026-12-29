@@ -12,6 +12,11 @@
             android:icon="@drawable/ic_twotone_cloud_24"
             android:title="@string/remotes" />
         <item
+            android:id="@+id/nav_qr_connect"
+            android:checkable="false"
+            android:icon="@drawable/ic_add"
+            android:title="Подключить по QR" />
+        <item
             android:id="@+id/nav_tasks"
             android:icon="@drawable/ic_round_swap_vert_24"
             android:title="@string/tasks" />

@@ -19,11 +19,16 @@ public sealed class SettingsAndSecrets
     private const string LegacyRunValueName = "CodeceCloud";
     private static readonly byte[] DpapiEntropy = Encoding.UTF8.GetBytes("AuraCloud.DPAPI.v1");
     private static readonly byte[] LegacyDpapiEntropy = Encoding.UTF8.GetBytes("CodeceCloud.DPAPI.v1");
+    private const string ExplorerFileShellKey = @"Software\Classes\*\shell\AuraCloudDownload";
+    private const string ExplorerDirShellKey = @"Software\Classes\Directory\shell\AuraCloudDownload";
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
 
     private readonly string _appDataDir;
     private readonly string _settingsPath;
     private readonly string _secretPath;
+    private readonly string _vaultMasterPath;
+
+    public string AppDataDir => _appDataDir;
 
     public SettingsAndSecrets(string? appDataOverride = null)
     {
@@ -32,6 +37,7 @@ public sealed class SettingsAndSecrets
         Directory.CreateDirectory(_appDataDir);
         _settingsPath = Path.Combine(_appDataDir, "settings.json");
         _secretPath = Path.Combine(_appDataDir, "credentials.dpapi");
+        _vaultMasterPath = Path.Combine(_appDataDir, "vault_master.dpapi");
 
         if (appDataOverride is null)
         {
@@ -85,7 +91,10 @@ public sealed class SettingsAndSecrets
                     if (string.IsNullOrWhiteSpace(parsed.UpdateChannel))
                         parsed.UpdateChannel = "stable";
                     if (parsed.VfsCacheMode is not ("writes" or "full"))
-                        parsed.VfsCacheMode = "writes";
+                        parsed.VfsCacheMode = "full";
+                    if (parsed.VfsCacheMaxSizeGb is < 5 or > 500)
+                        parsed.VfsCacheMaxSizeGb = 25;
+                    parsed.ExtraMounts ??= new();
                     return parsed;
                 }
             }
@@ -136,6 +145,35 @@ public sealed class SettingsAndSecrets
         var plain = Encoding.UTF8.GetBytes(password);
         var cipher = ProtectedData.Protect(plain, DpapiEntropy, DataProtectionScope.CurrentUser);
         File.WriteAllBytes(_secretPath, cipher);
+    }
+
+    public bool HasVaultMasterPassphrase() => File.Exists(_vaultMasterPath) && new FileInfo(_vaultMasterPath).Length > 0;
+
+    public string LoadVaultMasterPassphrase()
+    {
+        if (!File.Exists(_vaultMasterPath)) return string.Empty;
+        try
+        {
+            var cipher = File.ReadAllBytes(_vaultMasterPath);
+            var plain = ProtectedData.Unprotect(cipher, DpapiEntropy, DataProtectionScope.CurrentUser);
+            return Encoding.UTF8.GetString(plain);
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    public void SaveVaultMasterPassphrase(string passphrase)
+    {
+        if (string.IsNullOrEmpty(passphrase))
+        {
+            if (File.Exists(_vaultMasterPath)) File.Delete(_vaultMasterPath);
+            return;
+        }
+        var plain = Encoding.UTF8.GetBytes(passphrase);
+        var cipher = ProtectedData.Protect(plain, DpapiEntropy, DataProtectionScope.CurrentUser);
+        File.WriteAllBytes(_vaultMasterPath, cipher);
     }
 
     public static ParsedConnectProfile? ParseConnectInput(string rawInput)
@@ -200,6 +238,34 @@ public sealed class SettingsAndSecrets
         else
         {
             key.DeleteValue(RunValueName, throwOnMissingValue: false);
+        }
+    }
+
+    public static bool IsExplorerContextMenuEnabled()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(ExplorerFileShellKey, writable: false);
+        return key is not null;
+    }
+
+    public static void SetExplorerContextMenuEnabled(bool enabled)
+    {
+        if (!enabled)
+        {
+            Registry.CurrentUser.DeleteSubKeyTree(ExplorerFileShellKey, throwOnMissingSubKey: false);
+            Registry.CurrentUser.DeleteSubKeyTree(ExplorerDirShellKey, throwOnMissingSubKey: false);
+            return;
+        }
+
+        var exePath = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(exePath)) return;
+
+        foreach (var rootKey in new[] { ExplorerFileShellKey, ExplorerDirShellKey })
+        {
+            using var shellKey = Registry.CurrentUser.CreateSubKey(rootKey, writable: true);
+            shellKey.SetValue(null, "Скачать через AuraCloud");
+            shellKey.SetValue("Icon", $"\"{exePath}\",0");
+            using var cmdKey = shellKey.CreateSubKey("command", writable: true);
+            cmdKey.SetValue(null, $"\"{exePath}\" --download \"%1\"");
         }
     }
 

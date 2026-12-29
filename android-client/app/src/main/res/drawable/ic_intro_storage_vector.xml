@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="140dp"
+    android:height="140dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Subtle backdrop circle -->
+    <path
+        android:fillColor="#1F394D"
+        android:pathData="M60,12 A48,48 0 1,0 60,108 A48,48 0 1,0 60,12 Z" />
+    <!-- Folder base -->
+    <path
+        android:fillColor="#262A34"
+        android:strokeColor="#60CDFF"
+        android:strokeWidth="2.5"
+        android:pathData="M28,42 L48,42 L54,48 L92,48 C94.2,48 96,49.8 96,52 L96,82 C96,84.2 94.2,86 92,86 L28,86 C25.8,86 24,84.2 24,82 L24,46 C24,43.8 25.8,42 28,42 Z" />
+    <!-- Cloud accent inside folder -->
+    <path
+        android:fillColor="#60CDFF"
+        android:pathData="M67.35,62.04 C66.67,58.59 63.64,56 60,56 C57.11,56 54.6,57.64 53.35,60.04 C50.34,60.36 48,62.91 48,66 A6,6 0 0,0 54,72 H67 A5,5 0 0,0 72,67 C72,64.36 69.95,62.22 67.35,62.04 Z" />
+    <!-- Lock badge -->
+    <path
+        android:fillColor="#0F172A"
+        android:strokeColor="#60CDFF"
+        android:strokeWidth="2"
+        android:pathData="M86,74 A11,11 0 1,0 86,96 A11,11 0 1,0 86,74 Z" />
+    <path
+        android:fillColor="#60CDFF"
+        android:pathData="M82,84 L90,84 L90,90 L82,90 Z M83.5,84 L83.5,81.5 C83.5,80.1 84.6,79 86,79 C87.4,79 88.5,80.1 88.5,81.5 L88.5,84" />
+</vector>

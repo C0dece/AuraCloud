@@ -76,6 +76,7 @@ import ca.pkay.rcloneexplorer.RuntimeConfiguration;
 import ca.pkay.rcloneexplorer.Services.StreamingService;
 import ca.pkay.rcloneexplorer.Services.TriggerService;
 import ca.pkay.rcloneexplorer.util.ActivityHelper;
+import ca.pkay.rcloneexplorer.util.AuraQuickConnectHelper;
 import ca.pkay.rcloneexplorer.util.FLog;
 import ca.pkay.rcloneexplorer.util.PermissionManager;
 import ca.pkay.rcloneexplorer.util.SharedPreferencesUtil;
@@ -218,6 +219,14 @@ public class MainActivity extends AppCompatActivity
         triggerService.queueTrigger();
 
         (new UpdateChecker(this)).schedule();
+        AuraQuickConnectHelper.handleDeepLink(this, intent);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        AuraQuickConnectHelper.handleDeepLink(this, intent);
     }
 
     @Override
@@ -257,6 +266,9 @@ public class MainActivity extends AppCompatActivity
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (AuraQuickConnectHelper.handleQrResult(this, requestCode, resultCode, data)) {
+            return;
+        }
         super.onActivityResult(requestCode, resultCode, data);
 
         // result from file picker (for importing config file)
@@ -323,7 +335,11 @@ public class MainActivity extends AppCompatActivity
 
         // Always hide search icon when fragments go back
         View searchButton = this.findViewById(R.id.searchButton);
-        searchButton.setVisibility(View.INVISIBLE);
+        searchButton.setVisibility(View.GONE);
+        View searchBar = this.findViewById(R.id.search_bar);
+        if (searchBar != null) {
+            searchBar.setVisibility(View.GONE);
+        }
 
         if (drawer.isDrawerOpen(GravityCompat.START)) {
             drawer.closeDrawer(GravityCompat.START);
@@ -353,9 +369,19 @@ public class MainActivity extends AppCompatActivity
 
         // Always hide search icon when fragments go back
         View searchButton = this.findViewById(R.id.searchButton);
-        searchButton.setVisibility(View.INVISIBLE);
+        searchButton.setVisibility(View.GONE);
+        View searchBar = this.findViewById(R.id.search_bar);
+        if (searchBar != null) {
+            searchBar.setVisibility(View.GONE);
+        }
 
         int id = item.getItemId();
+        if (id == R.id.nav_qr_connect) {
+            AuraQuickConnectHelper.startQrScanner(this);
+            DrawerLayout d = findViewById(R.id.drawer_layout);
+            d.closeDrawer(GravityCompat.START);
+            return true;
+        }
         if (id == R.id.nav_updates) {
             AuraUpdateService.showCheckDialog(this);
             DrawerLayout d = findViewById(R.id.drawer_layout);
@@ -917,7 +943,12 @@ public class MainActivity extends AppCompatActivity
                 StorageManager storageManager = (StorageManager) getSystemService(Context.STORAGE_SERVICE);
                 StorageVolume storageVolume = storageManager.getStorageVolume(root);
                 if (null != storageVolume) {
-                    name = storageVolume.getDescription(context);
+                    String description = storageVolume.getDescription(context);
+                    if (storageVolume.isPrimary() || "Internal shared storage".equalsIgnoreCase(description)) {
+                        name = getString(R.string.local_storage_name);
+                    } else {
+                        name = description;
+                    }
                     if (null != storageVolume.getUuid()) {
                         id = storageVolume.getUuid();
                     }

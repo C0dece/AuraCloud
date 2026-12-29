@@ -140,7 +140,7 @@ export function ConnectView({ notify }: { notify: (msg: string) => void }) {
                     <Laptop size={15} /> Windows-клиент
                   </span>
                   <span style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 4 }}>
-                    Монтирует диск Z: через rclone + WinFsp. Нажмите «Импорт ссылки» и введите свой пароль.
+                    Монтирует сетевые диски через rclone + WinFsp. Нажмите «Импорт ссылки» и введите свой пароль.
                   </span>
                 </div>
               </div>

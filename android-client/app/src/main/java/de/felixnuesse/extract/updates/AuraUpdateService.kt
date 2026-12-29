@@ -44,9 +44,9 @@ object AuraUpdateService {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
         .followRedirects(true)
-        .followSslRedirects(false)
+        .followSslRedirects(true)
         .build()
 
     fun currentCleanVersion(): String =
@@ -256,6 +256,9 @@ object AuraUpdateService {
             .header("User-Agent", "AuraCloud-Android/${BuildConfig.VERSION_NAME}")
             .build()
         client.newCall(req).execute().use { resp ->
+            if (resp.code == 404) {
+                throw IllegalStateException("Опубликованных релизов пока нет.")
+            }
             if (!resp.isSuccessful) {
                 throw IllegalStateException("HTTP ${resp.code} при обращении к GitHub Releases")
             }

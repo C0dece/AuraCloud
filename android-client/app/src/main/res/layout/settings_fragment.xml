@@ -30,7 +30,7 @@
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toTopOf="parent"
                 app:srcCompat="@drawable/shape_circle"
-                app:tint="#C71414" />
+                app:tint="?attr/colorPrimaryContainer" />
 
             <ImageView
                 android:id="@+id/general_Settings_icon"
@@ -42,7 +42,7 @@
                 app:layout_constraintEnd_toEndOf="@+id/general_Settings_icon_background"
                 app:layout_constraintStart_toStartOf="@+id/general_Settings_icon_background"
                 app:layout_constraintTop_toTopOf="@+id/general_Settings_icon_background"
-                app:tint="@color/iconTint" />
+                app:tint="?attr/colorPrimary" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -88,7 +88,7 @@
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toTopOf="parent"
                 app:srcCompat="@drawable/shape_circle"
-                app:tint="#3584D8" />
+                app:tint="?attr/colorPrimaryContainer" />
 
             <ImageView
                 android:id="@+id/file_access_settings_icon"
@@ -100,7 +100,7 @@
                 app:layout_constraintEnd_toEndOf="@+id/file_access_settings_icon_background"
                 app:layout_constraintStart_toStartOf="@+id/file_access_settings_icon_background"
                 app:layout_constraintTop_toTopOf="@+id/file_access_settings_icon_background"
-                app:tint="@color/iconTint" />
+                app:tint="?attr/colorPrimary" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -146,7 +146,7 @@
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toTopOf="parent"
                 app:srcCompat="@drawable/shape_circle"
-                app:tint="#43AB3B" />
+                app:tint="?attr/colorPrimaryContainer" />
 
             <ImageView
                 android:id="@+id/look_and_feel_settings_icon"
@@ -158,7 +158,7 @@
                 app:layout_constraintEnd_toEndOf="@+id/themingIconBackground"
                 app:layout_constraintStart_toStartOf="@+id/themingIconBackground"
                 app:layout_constraintTop_toTopOf="@+id/themingIconBackground"
-                app:tint="@color/iconTint" />
+                app:tint="?attr/colorPrimary" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -204,7 +204,7 @@
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toTopOf="parent"
                 app:srcCompat="@drawable/shape_circle"
-                app:tint="#E59308" />
+                app:tint="?attr/colorPrimaryContainer" />
 
             <ImageView
                 android:id="@+id/notificationIcon"
@@ -216,7 +216,7 @@
                 app:layout_constraintEnd_toEndOf="@+id/notificationIconBackground"
                 app:layout_constraintStart_toStartOf="@+id/notificationIconBackground"
                 app:layout_constraintTop_toTopOf="@+id/notificationIconBackground"
-                app:tint="@color/iconTint" />
+                app:tint="?attr/colorPrimary" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -261,7 +261,7 @@
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toTopOf="parent"
                 app:srcCompat="@drawable/shape_circle"
-                app:tint="#2A9702" />
+                app:tint="?attr/colorPrimaryContainer" />
 
             <ImageView
                 android:id="@+id/importSettingsIcon"
@@ -273,7 +273,7 @@
                 app:layout_constraintEnd_toEndOf="@+id/importSettingsIconBackground"
                 app:layout_constraintStart_toStartOf="@+id/importSettingsIconBackground"
                 app:layout_constraintTop_toTopOf="@+id/importSettingsIconBackground"
-                app:tint="@color/iconTint" />
+                app:tint="?attr/colorPrimary" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -318,7 +318,7 @@
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toTopOf="parent"
                 app:srcCompat="@drawable/shape_circle"
-                app:tint="#2A9702" />
+                app:tint="?attr/colorPrimaryContainer" />
 
             <ImageView
                 android:id="@+id/exportSettingsIcon"
@@ -330,7 +330,7 @@
                 app:layout_constraintEnd_toEndOf="@+id/exportSettingsIconBackground"
                 app:layout_constraintStart_toStartOf="@+id/exportSettingsIconBackground"
                 app:layout_constraintTop_toTopOf="@+id/exportSettingsIconBackground"
-                app:tint="@color/iconTint" />
+                app:tint="?attr/colorPrimary" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -375,7 +375,7 @@
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toTopOf="parent"
                 app:srcCompat="@drawable/shape_circle"
-                app:tint="#32D6E5" />
+                app:tint="?attr/colorPrimaryContainer" />
 
             <ImageView
                 android:id="@+id/loggingSettingsIcon"
@@ -387,7 +387,7 @@
                 app:layout_constraintEnd_toEndOf="@+id/loggingSettingsIconBackground"
                 app:layout_constraintStart_toStartOf="@+id/loggingSettingsIconBackground"
                 app:layout_constraintTop_toTopOf="@+id/loggingSettingsIconBackground"
-                app:tint="@color/iconTint" />
+                app:tint="?attr/colorPrimary" />
 
             <LinearLayout
                 android:layout_width="0dp"

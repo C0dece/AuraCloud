@@ -44,9 +44,13 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
-        android:layout_margin="2dp"
+        android:layout_margin="16dp"
         app:sdExpansionMode="top"
         android:theme="@style/FloatingActionButtonMulti"
+        app:sdMainFabClosedBackgroundColor="?attr/colorPrimary"
+        app:sdMainFabClosedIconColor="?attr/colorOnPrimary"
+        app:sdMainFabOpenedBackgroundColor="?attr/colorPrimary"
+        app:sdMainFabOpenedIconColor="?attr/colorOnPrimary"
         app:sdMainFabOpenedSrc="@drawable/ic_close"
         app:sdMainFabClosedSrc="@drawable/ic_add" />
 

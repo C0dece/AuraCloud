@@ -149,7 +149,8 @@ class RemoteConfig : AppCompatActivity(), ProviderSelectedListener {
 
     override fun onCreateOptionsMenu(menu: Menu?): Boolean {
         menuInflater.inflate(R.menu.remote_config_menu, menu)
-        mSearchIcon = menu?.findItem(R.id.app_bar_search);
+        mSearchIcon = menu?.findItem(R.id.app_bar_search)
+        mSearchIcon?.isVisible = !isProviderlist()
         return true
     }
 
@@ -163,7 +164,7 @@ class RemoteConfig : AppCompatActivity(), ProviderSelectedListener {
             mSearchIcon?.isVisible = false
         } else {
             mSearchBar.visibility = View.GONE
-            mSearchIcon?.isVisible = true
+            mSearchIcon?.isVisible = !isProviderlist()
         }
     }
 
@@ -249,6 +250,7 @@ class RemoteConfig : AppCompatActivity(), ProviderSelectedListener {
         val transaction = supportFragmentManager.beginTransaction()
         transaction.replace(R.id.flFragment, getCurrentFragment(), "new config")
         transaction.commit()
+        mSearchIcon?.isVisible = true
         if (supportActionBar != null) {
             supportActionBar!!.title = provider.getNameCapitalized()
         }
@@ -262,6 +264,7 @@ class RemoteConfig : AppCompatActivity(), ProviderSelectedListener {
         val fragmentTransaction = supportFragmentManager.beginTransaction()
         fragmentTransaction.replace(R.id.flFragment, getCurrentFragment(), "config list")
         fragmentTransaction.commit()
+        mSearchIcon?.isVisible = false
         if (supportActionBar != null) {
             supportActionBar!!.setTitle(R.string.title_activity_remote_config)
         }

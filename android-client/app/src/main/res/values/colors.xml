@@ -37,13 +37,13 @@
     <!-- AetherShell Dark (default) -->
     <color name="md_theme_dark_primary">#60CDFF</color>
     <color name="md_theme_dark_onPrimary">#0F172A</color>
-    <color name="md_theme_dark_primaryContainer">#60CDFF</color>
-    <color name="md_theme_dark_onPrimaryContainer">#0F172A</color>
+    <color name="md_theme_dark_primaryContainer">#1F394D</color>
+    <color name="md_theme_dark_onPrimaryContainer">#60CDFF</color>
 
     <color name="md_theme_dark_secondary">#A6B0C2</color>
     <color name="md_theme_dark_onSecondary">#0F172A</color>
     <color name="md_theme_dark_secondaryContainer">#262A34</color>
-    <color name="md_theme_dark_onSecondaryContainer">#60CDFF</color>
+    <color name="md_theme_dark_onSecondaryContainer">#F3F5F8</color>
 
     <color name="md_theme_dark_tertiary">#80D8FF</color>
     <color name="md_theme_dark_onTertiary">#0F172A</color>

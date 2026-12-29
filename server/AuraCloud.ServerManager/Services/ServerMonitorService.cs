@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Security.Principal;
 using System.ServiceProcess;
 using System.Text;
@@ -34,6 +35,9 @@ public sealed class LocalServerConfig
     [JsonPropertyName("githubRepo")] public string GithubRepo { get; set; } = "C0dece/AuraCloud";
     [JsonPropertyName("updateChannel")] public string UpdateChannel { get; set; } = "stable";
     [JsonPropertyName("serviceName")] public string ServiceName { get; set; } = "AuraCloudServer";
+    [JsonPropertyName("sessionSecret")] public string SessionSecret { get; set; } = "";
+    [JsonPropertyName("vaultRecoverySecret")] public string VaultRecoverySecret { get; set; } = "";
+    [JsonPropertyName("dataDir")] public string DataDir { get; set; } = "";
 }
 
 public sealed record ServiceStateItem(string Name, string DisplayName, string StatusText, bool IsRunning, bool CanControl);
@@ -43,11 +47,21 @@ public sealed record StorageEntryItem(
     string Name,
     bool IsDir,
     string KindLabel,
+    string Category,
+    string IconGlyph,
     long SizeBytes,
     string SizeLabel,
+    DateTime ModifiedUtc,
     string ModifiedLabel,
     string FullPath,
     string VirtualPath);
+
+public sealed record VirtualFolderEntry(string VirtualPath, string MappedPath, string? Name = null);
+
+public sealed record DiskSummaryItem(string Root, string Label, long TotalBytes, long FreeBytes, long UsedBytes)
+{
+    public string CapacityLabel => $"{ServerMonitorService.FormatBytes(FreeBytes)} / {ServerMonitorService.FormatBytes(TotalBytes)}";
+}
 
 public sealed record ShareLinkItem(
     string Id,
@@ -61,19 +75,32 @@ public sealed record ShareLinkItem(
     string ExpiresLabel,
     int TokensUsed,
     int MaxTokens,
+    bool HasPassword,
     string ShareUrl,
-    bool IsActive);
+    bool IsActive)
+{
+    public string TokensLabel => MaxTokens > 0 ? $"{TokensUsed} / {MaxTokens}" : $"{TokensUsed}";
+    public System.Windows.Visibility PasswordBadgeVisibility => HasPassword ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+}
 
 public sealed record ServerUserItem(
     string Username,
     int Status,
     string HomeDir,
+    List<VirtualFolderEntry> VirtualFolders,
     string PermissionsLabel,
     string PermissionPreset,
     long QuotaGb,
     string QuotaLabel,
     bool IsPortalAdmin,
-    string? Description);
+    string? Description)
+{
+    public string VirtualFoldersSummary => VirtualFolders.Count == 0
+        ? string.Empty
+        : $"+{VirtualFolders.Count} разд.: {string.Join(", ", VirtualFolders.Select(v => $"{v.VirtualPath} ({v.MappedPath})"))}";
+    public System.Windows.Visibility HasVirtualFoldersVisibility =>
+        VirtualFolders.Count > 0 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+}
 
 public sealed class MonitorSnapshot
 {
@@ -86,6 +113,7 @@ public sealed class MonitorSnapshot
     public List<ServiceStateItem> Services { get; init; } = new();
     public long DiskTotalBytes { get; init; }
     public long DiskFreeBytes { get; init; }
+    public List<DiskSummaryItem> Disks { get; init; } = new();
     public List<ActiveConnItem> Connections { get; init; } = new();
     public List<DefenderBanItem> DefenderBans { get; init; } = new();
     public List<ServerUserItem> Users { get; init; } = new();
@@ -201,7 +229,7 @@ public sealed class ServerMonitorService : IDisposable
     {
         ReloadConfig();
         string? warning = null;
-        var (services, caddyRunning, diskTotal, diskFree, logTail) = await Task.Run(() =>
+        var (services, caddyRunning, logTail) = await Task.Run(() =>
         {
             var svcList = new List<ServiceStateItem>
             {
@@ -211,20 +239,7 @@ public sealed class ServerMonitorService : IDisposable
             var caddyUp = Process.GetProcessesByName("caddy").Length > 0;
             var caddyCanCtrl = caddyUp || !string.IsNullOrWhiteSpace(Config.CaddyExe) || !string.IsNullOrWhiteSpace(Config.CaddyTaskName);
             svcList.Add(new ServiceStateItem("caddy", "HTTPS-шлюз и SSL-сертификаты (Caddy)", caddyUp ? "Работает" : "Не запущен", caddyUp, caddyCanCtrl));
-
-            long dt = 0, df = 0;
-            try
-            {
-                var root = Path.GetPathRoot(Path.GetFullPath(Config.StorageRoot));
-                if (!string.IsNullOrEmpty(root))
-                {
-                    var di = new DriveInfo(root);
-                    if (di.IsReady) { dt = di.TotalSize; df = di.AvailableFreeSpace; }
-                }
-            }
-            catch { }
-
-            return (svcList, caddyUp, dt, df, ReadSftpGoLogTail());
+            return (svcList, caddyUp, ReadSftpGoLogTail());
         }, ct);
 
         bool portalHealthy = false;
@@ -272,6 +287,15 @@ public sealed class ServerMonitorService : IDisposable
                 : $"Не найден файл конфигурации {ConfigPath}";
         }
 
+        var diskLocations = new List<string> { Config.StorageRoot };
+        foreach (var u in users)
+        {
+            if (!string.IsNullOrWhiteSpace(u.HomeDir)) diskLocations.Add(u.HomeDir);
+            foreach (var vf in u.VirtualFolders)
+                if (!string.IsNullOrWhiteSpace(vf.MappedPath)) diskLocations.Add(vf.MappedPath);
+        }
+        var (diskTotal, diskFree, disks) = ComputeMultiDiskSummary(diskLocations);
+
         return new MonitorSnapshot
         {
             PortalHealthy = portalHealthy,
@@ -282,6 +306,7 @@ public sealed class ServerMonitorService : IDisposable
             Services = services,
             DiskTotalBytes = diskTotal,
             DiskFreeBytes = diskFree,
+            Disks = disks,
             Connections = conns,
             DefenderBans = bans,
             Users = users,
@@ -422,6 +447,9 @@ public sealed class ServerMonitorService : IDisposable
     {
         if (!string.IsNullOrWhiteSpace(Config.LocalLanHost))
             return Config.LocalLanHost.Trim();
+
+        string? bestIp = null;
+        int bestScore = -1;
         try
         {
             foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
@@ -430,21 +458,51 @@ public sealed class ServerMonitorService : IDisposable
                 if (ni.NetworkInterfaceType is System.Net.NetworkInformation.NetworkInterfaceType.Loopback
                     or System.Net.NetworkInformation.NetworkInterfaceType.Tunnel
                     or System.Net.NetworkInformation.NetworkInterfaceType.Ppp) continue;
+
                 var name = ni.Name + " " + ni.Description;
                 if (name.Contains("VPN", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("WireGuard", StringComparison.OrdinalIgnoreCase) ||
                     name.Contains("HomeProxy", StringComparison.OrdinalIgnoreCase) ||
-                    name.Contains("vEthernet", StringComparison.OrdinalIgnoreCase)) continue;
-                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                    name.Contains("sing-box", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("vEthernet", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("Radmin", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("Tailscale", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("ZeroTier", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("Hamachi", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("WSL", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("Hyper-V", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("VirtualBox", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("VMware", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("Docker", StringComparison.OrdinalIgnoreCase)) continue;
+
+                var ipProps = ni.GetIPProperties();
+                var hasGateway = ipProps.GatewayAddresses.Any(g =>
+                    g.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork &&
+                    !System.Net.IPAddress.Any.Equals(g.Address));
+                var isPhysical = ni.NetworkInterfaceType is System.Net.NetworkInformation.NetworkInterfaceType.Ethernet
+                    or System.Net.NetworkInformation.NetworkInterfaceType.GigabitEthernet
+                    or System.Net.NetworkInformation.NetworkInterfaceType.FastEthernetT
+                    or System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211;
+
+                foreach (var ua in ipProps.UnicastAddresses)
                 {
                     if (ua.Address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
                     var b = ua.Address.GetAddressBytes();
-                    if ((b[0] == 192 && b[1] == 168) || b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31))
-                        return ua.Address.ToString();
+                    var isRfc1918 = (b[0] == 192 && b[1] == 168) || b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31);
+                    if (!isRfc1918) continue;
+
+                    var score = (hasGateway ? 100 : 0) + (isPhysical ? 50 : 0) +
+                                (b[0] == 192 && b[1] == 168 ? 20 : b[0] == 10 ? 10 : 5);
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        bestIp = ua.Address.ToString();
+                    }
                 }
             }
         }
         catch { }
-        return null;
+        return bestIp;
     }
 
     public (string ConnectUrl, string ProfileJson) BuildConnectProfileForUser(string username)
@@ -507,6 +565,8 @@ public sealed class ServerMonitorService : IDisposable
         string preset,
         bool isPortalAdmin,
         string? description,
+        IReadOnlyList<VirtualFolderEntry>? virtualFolders = null,
+        string? vaultMasterPassword = null,
         CancellationToken ct = default)
     {
         var uname = username.Trim();
@@ -518,20 +578,22 @@ public sealed class ServerMonitorService : IDisposable
             : homeDir.Trim();
         Directory.CreateDirectory(resolvedHome);
 
+        var jwt = await GetSftpGoJwtAsync(ct);
+        var vfPayload = await EnsureVirtualFoldersPayloadAsync(jwt, virtualFolders, ct);
         var perms = PermissionsFromPreset(preset);
         var quotaBytes = quotaGb > 0 ? quotaGb * 1024L * 1024L * 1024L : 0L;
-        var payload = new
+        var payload = new Dictionary<string, object?>
         {
-            username = uname,
-            password,
-            status = 1,
-            home_dir = resolvedHome,
-            quota_size = quotaBytes,
-            description = description ?? "",
-            permissions = new Dictionary<string, List<string>> { ["/"] = perms }
+            ["username"] = uname,
+            ["password"] = password,
+            ["status"] = 1,
+            ["home_dir"] = resolvedHome,
+            ["quota_size"] = quotaBytes,
+            ["description"] = description ?? "",
+            ["permissions"] = new Dictionary<string, List<string>> { ["/"] = perms },
+            ["virtual_folders"] = vfPayload
         };
 
-        var jwt = await GetSftpGoJwtAsync(ct);
         using var req = new HttpRequestMessage(HttpMethod.Post, $"{Config.SftpGoApiUrl.TrimEnd('/')}/api/v2/users");
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
         req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
@@ -543,6 +605,13 @@ public sealed class ServerMonitorService : IDisposable
         {
             Config.AdminUsers.Add(uname);
             SavePortalConfig();
+        }
+
+        if (!string.IsNullOrWhiteSpace(vaultMasterPassword))
+        {
+            var (ok, err, _) = await CreateCloudData().AdminSetVaultMasterPasswordAsync(uname, vaultMasterPassword, ct);
+            if (!ok)
+                throw new InvalidOperationException(err ?? "Пользователь создан, но не удалось задать мастер-пароль сейфа.");
         }
     }
 
@@ -556,6 +625,8 @@ public sealed class ServerMonitorService : IDisposable
         string preset,
         bool isPortalAdmin,
         string? description,
+        IReadOnlyList<VirtualFolderEntry>? virtualFolders = null,
+        string? vaultMasterPassword = null,
         CancellationToken ct = default)
     {
         var jwt = await GetSftpGoJwtAsync(ct);
@@ -593,6 +664,8 @@ public sealed class ServerMonitorService : IDisposable
         dict["quota_size"] = quotaGb > 0 ? quotaGb * 1024L * 1024L * 1024L : 0L;
         dict["description"] = description ?? "";
         dict["permissions"] = new Dictionary<string, List<string>> { ["/"] = PermissionsFromPreset(preset) };
+        if (virtualFolders is not null)
+            dict["virtual_folders"] = await EnsureVirtualFoldersPayloadAsync(jwt, virtualFolders, ct);
         if (!string.IsNullOrEmpty(newPassword))
             dict["password"] = newPassword;
 
@@ -612,7 +685,74 @@ public sealed class ServerMonitorService : IDisposable
         {
             SavePortalConfig();
         }
+
+        if (!string.IsNullOrWhiteSpace(vaultMasterPassword))
+        {
+            var (ok, err, _) = await CreateCloudData().AdminSetVaultMasterPasswordAsync(targetUsername, vaultMasterPassword, ct);
+            if (!ok)
+                throw new InvalidOperationException(err ?? "Не удалось обновить мастер-пароль сейфа.");
+        }
     }
+
+    public string EnsureSessionSecret()
+    {
+        if (string.IsNullOrWhiteSpace(Config.SessionSecret) && File.Exists(ConfigPath))
+        {
+            var disk = LoadConfig(ConfigPath);
+            if (!string.IsNullOrWhiteSpace(disk.SessionSecret))
+                Config.SessionSecret = disk.SessionSecret;
+            if (!string.IsNullOrWhiteSpace(disk.VaultRecoverySecret))
+                Config.VaultRecoverySecret = disk.VaultRecoverySecret;
+        }
+        return Config.SessionSecret;
+    }
+
+    public string ResolveDataDir()
+    {
+        if (!string.IsNullOrWhiteSpace(Config.DataDir))
+            return Config.DataDir;
+
+        var storageFull = Path.GetFullPath(string.IsNullOrWhiteSpace(Config.StorageRoot) ? @"D:\Storage" : Config.StorageRoot);
+        var parent = Path.GetDirectoryName(storageFull.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        if (!string.IsNullOrWhiteSpace(parent))
+            return Path.Combine(parent, ".auracloud-data");
+
+        var cfgDir = Path.GetDirectoryName(Path.GetFullPath(ConfigPath));
+        return Path.Combine(!string.IsNullOrWhiteSpace(cfgDir) ? cfgDir : AppContext.BaseDirectory, "data");
+    }
+
+    public AuraCloud.Server.Services.CloudDataService CreateCloudData()
+    {
+        if (string.IsNullOrWhiteSpace(Config.VaultRecoverySecret) && File.Exists(ConfigPath))
+        {
+            var disk = LoadConfig(ConfigPath);
+            if (!string.IsNullOrWhiteSpace(disk.VaultRecoverySecret))
+                Config.VaultRecoverySecret = disk.VaultRecoverySecret;
+            if (!string.IsNullOrWhiteSpace(disk.SessionSecret))
+                Config.SessionSecret = disk.SessionSecret;
+        }
+
+        if (string.IsNullOrWhiteSpace(Config.VaultRecoverySecret))
+        {
+            Config.VaultRecoverySecret = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+            SavePortalConfig();
+        }
+
+        return new AuraCloud.Server.Services.CloudDataService(new AuraCloud.Server.Models.ServerConfig
+        {
+            StorageRoot = Config.StorageRoot,
+            DataDir = ResolveDataDir(),
+            SessionSecret = Config.SessionSecret,
+            VaultRecoverySecret = Config.VaultRecoverySecret
+        });
+    }
+
+    public Task<(bool HasVault, bool HasRecoveryKey, long Revision, DateTimeOffset? UpdatedUtc)> GetUserVaultStatusAsync(
+        string username, CancellationToken ct = default) =>
+        CreateCloudData().GetAdminVaultStatusAsync(username, ct);
+
+    public Task ResetUserVaultAsync(string username, CancellationToken ct = default) =>
+        CreateCloudData().ResetVaultStateAsync(username, ct);
 
     private async Task RenameUserPreservingPasswordAsync(string jwt, string baseUrl, string oldUsername, string newUsername, CancellationToken ct)
     {
@@ -658,6 +798,8 @@ public sealed class ServerMonitorService : IDisposable
         delReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
         using var delResp = await _http.SendAsync(delReq, ct);
         delResp.EnsureSuccessStatusCode();
+
+        await CreateCloudData().RenameUserDataAsync(oldUsername, newUsername, ct);
     }
 
     public async Task DeleteUserAsync(string username, CancellationToken ct = default)
@@ -675,11 +817,268 @@ public sealed class ServerMonitorService : IDisposable
 
     private void SavePortalConfig()
     {
-        if (!File.Exists(ConfigPath)) return;
-        var root = JsonSerializer.Deserialize<Dictionary<string, object?>>(File.ReadAllText(ConfigPath, Encoding.UTF8)) ?? new();
-        root["adminUsers"] = Config.AdminUsers;
+        SaveConfigFields(root =>
+        {
+            root["adminUsers"] = Config.AdminUsers;
+        });
+    }
+
+    private void SaveConfigFields(Action<Dictionary<string, object?>> mutator)
+    {
+        Dictionary<string, object?> root;
+        if (File.Exists(ConfigPath))
+        {
+            root = JsonSerializer.Deserialize<Dictionary<string, object?>>(File.ReadAllText(ConfigPath, Encoding.UTF8)) ?? new();
+        }
+        else
+        {
+            root = JsonSerializer.Deserialize<Dictionary<string, object?>>(JsonSerializer.Serialize(Config)) ?? new();
+            var dir = Path.GetDirectoryName(ConfigPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        }
+        mutator(root);
         File.WriteAllText(ConfigPath, JsonSerializer.Serialize(root, new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
     }
+
+    private static string NormalizeAndEnsureDir(string rawPath)
+    {
+        var normalized = Path.GetFullPath(rawPath.Trim());
+        var driveRoot = Path.GetPathRoot(normalized);
+        if (!string.Equals(normalized, driveRoot, StringComparison.OrdinalIgnoreCase))
+            normalized = normalized.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (string.IsNullOrEmpty(driveRoot) || !new DriveInfo(driveRoot).IsReady)
+            throw new InvalidOperationException($"Диск «{driveRoot ?? normalized}» недоступен.");
+        Directory.CreateDirectory(normalized);
+        return normalized;
+    }
+
+    public async Task<int> UpdateStorageRootAsync(string newRoot, string mode, string? targetUsername, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(newRoot))
+            throw new InvalidOperationException("Укажите путь к папке или диску.");
+
+        var normalized = NormalizeAndEnsureDir(newRoot);
+        Config.StorageRoot = normalized;
+        SaveConfigFields(root => root["storageRoot"] = normalized);
+
+        var normMode = (mode ?? "direct").Trim().ToLowerInvariant();
+        if (normMode is not ("direct" or "subfolders"))
+            return 0;
+
+        var jwt = await GetSftpGoJwtAsync(ct);
+        var baseUrl = Config.SftpGoApiUrl.TrimEnd('/');
+        var users = await FetchUsersAsync(jwt, ct);
+        int updated = 0;
+
+        foreach (var u in users)
+        {
+            if (normMode == "direct" && !string.Equals(u.Username, targetUsername, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var newHome = normMode == "direct" ? normalized : Path.Combine(normalized, u.Username);
+            Directory.CreateDirectory(newHome);
+
+            await SetUserFoldersRawAsync(baseUrl, jwt, u.Username, newHome, null, ct);
+            updated++;
+        }
+        return updated;
+    }
+
+    public async Task<int> SaveUserFoldersAsync(
+        IEnumerable<(string Username, string HomeDir, List<VirtualFolderEntry>? VirtualFolders)> assignments,
+        string? defaultStorageRoot,
+        CancellationToken ct = default)
+    {
+        if (!string.IsNullOrWhiteSpace(defaultStorageRoot))
+        {
+            var normRoot = NormalizeAndEnsureDir(defaultStorageRoot);
+            Config.StorageRoot = normRoot;
+            SaveConfigFields(root => root["storageRoot"] = normRoot);
+        }
+
+        var jwt = await GetSftpGoJwtAsync(ct);
+        var baseUrl = Config.SftpGoApiUrl.TrimEnd('/');
+        var currentUsers = (await FetchUsersAsync(jwt, ct)).ToDictionary(u => u.Username, StringComparer.OrdinalIgnoreCase);
+
+        int updated = 0;
+        foreach (var (username, rawDir, rawVfs) in assignments)
+        {
+            if (string.IsNullOrWhiteSpace(username)) continue;
+            var candidate = string.IsNullOrWhiteSpace(rawDir)
+                ? Path.Combine(Config.StorageRoot, username)
+                : rawDir;
+            var normDir = NormalizeAndEnsureDir(candidate);
+
+            if (currentUsers.TryGetValue(username, out var existing))
+            {
+                var homeSame = string.Equals(existing.HomeDir.TrimEnd('\\', '/'), normDir.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+                var vfsSame = rawVfs is null || AreVfsEqual(existing.VirtualFolders, rawVfs);
+                if (homeSame && vfsSame)
+                    continue;
+            }
+
+            List<Dictionary<string, object>>? vfPayload = rawVfs is not null
+                ? await EnsureVirtualFoldersPayloadAsync(jwt, rawVfs, ct)
+                : null;
+            await SetUserFoldersRawAsync(baseUrl, jwt, username, normDir, vfPayload, ct);
+            updated++;
+        }
+        return updated;
+    }
+
+    private static bool AreVfsEqual(IReadOnlyList<VirtualFolderEntry> a, IReadOnlyList<VirtualFolderEntry> b)
+    {
+        var na = a.Select(v => $"{v.VirtualPath.Trim('/').ToLowerInvariant()}={v.MappedPath.TrimEnd('\\', '/').ToLowerInvariant()}").OrderBy(x => x).ToList();
+        var nb = b.Where(v => !string.IsNullOrWhiteSpace(v.VirtualPath) && !string.IsNullOrWhiteSpace(v.MappedPath))
+                  .Select(v => $"{v.VirtualPath.Trim('/').ToLowerInvariant()}={v.MappedPath.TrimEnd('\\', '/').ToLowerInvariant()}").OrderBy(x => x).ToList();
+        return na.SequenceEqual(nb);
+    }
+
+    private async Task<List<Dictionary<string, object>>> EnsureVirtualFoldersPayloadAsync(
+        string jwt,
+        IReadOnlyList<VirtualFolderEntry>? folders,
+        CancellationToken ct)
+    {
+        var result = new List<Dictionary<string, object>>();
+        if (folders is null || folders.Count == 0)
+            return result;
+
+        var baseUrl = Config.SftpGoApiUrl.TrimEnd('/');
+        using var listReq = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/api/v2/folders?limit=500");
+        listReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        using var listResp = await _http.SendAsync(listReq, ct);
+        var byMapped = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (listResp.IsSuccessStatusCode)
+        {
+            using var doc = JsonDocument.Parse(await listResp.Content.ReadAsStringAsync(ct));
+            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var f in doc.RootElement.EnumerateArray())
+                {
+                    var fname = f.TryGetProperty("name", out var np) ? np.GetString() : null;
+                    var mpath = f.TryGetProperty("mapped_path", out var mp) ? mp.GetString() : null;
+                    if (!string.IsNullOrWhiteSpace(fname) && !string.IsNullOrWhiteSpace(mpath))
+                        byMapped[NormalizePhysKey(mpath)] = fname;
+                }
+            }
+        }
+
+        var usedVPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var vf in folders)
+        {
+            if (string.IsNullOrWhiteSpace(vf.VirtualPath) || string.IsNullOrWhiteSpace(vf.MappedPath))
+                continue;
+
+            var vpath = "/" + vf.VirtualPath.Replace('\\', '/').Trim().Trim('/');
+            if (vpath == "/" || vpath.Split('/').Any(s => s is "." or ".."))
+                throw new InvalidOperationException($"Недопустимый виртуальный путь раздела: «{vf.VirtualPath}».");
+            if (!usedVPaths.Add(vpath))
+                throw new InvalidOperationException($"Дублирующийся виртуальный путь раздела: «{vpath}».");
+
+            var mapped = NormalizeAndEnsureDir(vf.MappedPath);
+            var key = NormalizePhysKey(mapped);
+            if (!byMapped.TryGetValue(key, out var folderName))
+            {
+                folderName = "aura_vf_" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..12].ToLowerInvariant();
+                var createPayload = new { name = folderName, mapped_path = mapped, description = $"AuraCloud ({vpath})" };
+                using var postReq = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/v2/folders");
+                postReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+                postReq.Content = new StringContent(JsonSerializer.Serialize(createPayload), Encoding.UTF8, "application/json");
+                using var postResp = await _http.SendAsync(postReq, ct);
+                if (!postResp.IsSuccessStatusCode)
+                {
+                    var err = await postResp.Content.ReadAsStringAsync(ct);
+                    if (!err.Contains("already exists", StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException($"Не удалось создать раздел {mapped}: {err}");
+                }
+                byMapped[key] = folderName;
+            }
+
+            result.Add(new Dictionary<string, object>
+            {
+                ["name"] = folderName,
+                ["virtual_path"] = vpath,
+                ["quota_size"] = -1,
+                ["quota_files"] = -1
+            });
+        }
+
+        return result;
+    }
+
+    private static string NormalizePhysKey(string raw)
+    {
+        var full = Path.GetFullPath(raw.Trim());
+        var root = Path.GetPathRoot(full);
+        var norm = string.Equals(full, root, StringComparison.OrdinalIgnoreCase)
+            ? full
+            : full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return norm.ToLowerInvariant();
+    }
+
+    private static (long TotalBytes, long FreeBytes, List<DiskSummaryItem> Disks) ComputeMultiDiskSummary(IEnumerable<string> paths)
+    {
+        var seen = new Dictionary<string, DiskSummaryItem>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in paths)
+        {
+            if (string.IsNullOrWhiteSpace(p)) continue;
+            try
+            {
+                var root = Path.GetPathRoot(Path.GetFullPath(p));
+                if (string.IsNullOrEmpty(root) || seen.ContainsKey(root)) continue;
+                var di = new DriveInfo(root);
+                if (!di.IsReady) continue;
+                var vol = "";
+                try { vol = di.VolumeLabel; } catch { }
+                var lbl = string.IsNullOrWhiteSpace(vol) ? di.Name.TrimEnd('\\') : $"{di.Name.TrimEnd('\\')} ({vol})";
+                seen[root] = new DiskSummaryItem(di.RootDirectory.FullName, lbl, di.TotalSize, di.AvailableFreeSpace, Math.Max(0, di.TotalSize - di.AvailableFreeSpace));
+            }
+            catch { }
+        }
+        var disks = seen.Values.OrderBy(d => d.Root, StringComparer.OrdinalIgnoreCase).ToList();
+        return (disks.Sum(d => d.TotalBytes), disks.Sum(d => d.FreeBytes), disks);
+    }
+
+    private async Task SetUserFoldersRawAsync(
+        string baseUrl,
+        string jwt,
+        string username,
+        string newHome,
+        List<Dictionary<string, object>>? vfPayload,
+        CancellationToken ct)
+    {
+        using var getReq = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/api/v2/users/{Uri.EscapeDataString(username)}");
+        getReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        using var getResp = await _http.SendAsync(getReq, ct);
+        getResp.EnsureSuccessStatusCode();
+
+        var dict = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(await getResp.Content.ReadAsStringAsync(ct))!;
+        using var homeDoc = JsonDocument.Parse(JsonSerializer.Serialize(newHome));
+        dict["home_dir"] = homeDoc.RootElement.Clone();
+        if (vfPayload is not null)
+        {
+            using var vfDoc = JsonDocument.Parse(JsonSerializer.Serialize(vfPayload));
+            dict["virtual_folders"] = vfDoc.RootElement.Clone();
+        }
+
+        using var putReq = new HttpRequestMessage(HttpMethod.Put, $"{baseUrl}/api/v2/users/{Uri.EscapeDataString(username)}");
+        putReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        putReq.Content = new StringContent(JsonSerializer.Serialize(dict), Encoding.UTF8, "application/json");
+        using var putResp = await _http.SendAsync(putReq, ct);
+        putResp.EnsureSuccessStatusCode();
+    }
+
+    public static List<(string Root, string Label, long TotalBytes, long FreeBytes)> GetReadyDrives() =>
+        DriveInfo.GetDrives()
+            .Where(d => d.IsReady)
+            .Select(d =>
+            {
+                var vol = "";
+                try { vol = d.VolumeLabel; } catch { }
+                var lbl = string.IsNullOrWhiteSpace(vol) ? d.Name.TrimEnd('\\') : $"{d.Name.TrimEnd('\\')} ({vol})";
+                return (d.RootDirectory.FullName, lbl, d.TotalSize, d.AvailableFreeSpace);
+            })
+            .ToList();
 
     private static List<string> PermissionsFromPreset(string preset) => preset.ToLowerInvariant() switch
     {
@@ -906,7 +1305,19 @@ public sealed class ServerMonitorService : IDisposable
                 var quotaLabel = qs > 0 ? $"{FormatBytes(uqs)} / {quotaGb} ГБ" : $"{FormatBytes(uqs)} / Без лимита";
                 var desc = u.TryGetProperty("description", out var ds) ? ds.GetString() : null;
                 var isAdmin = Config.AdminUsers.Any(a => string.Equals(a, uname, StringComparison.OrdinalIgnoreCase));
-                list.Add(new ServerUserItem(uname, status, home, permLabel, preset, quotaGb, quotaLabel, isAdmin, desc));
+                var vfs = new List<VirtualFolderEntry>();
+                if (u.TryGetProperty("virtual_folders", out var vfArr) && vfArr.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var vf in vfArr.EnumerateArray())
+                    {
+                        var vp = vf.TryGetProperty("virtual_path", out var vpEl) ? vpEl.GetString() : null;
+                        var mp = vf.TryGetProperty("mapped_path", out var mpEl) ? mpEl.GetString() : null;
+                        var nm = vf.TryGetProperty("name", out var nmEl) ? nmEl.GetString() : null;
+                        if (!string.IsNullOrWhiteSpace(vp) && !string.IsNullOrWhiteSpace(mp))
+                            vfs.Add(new VirtualFolderEntry("/" + vp.Replace('\\', '/').Trim('/'), mp, nm));
+                    }
+                }
+                list.Add(new ServerUserItem(uname, status, home, vfs, permLabel, preset, quotaGb, quotaLabel, isAdmin, desc));
             }
         }
         return list;
@@ -936,7 +1347,32 @@ public sealed class ServerMonitorService : IDisposable
         return combined;
     }
 
-    public (string NormalizedRel, List<StorageEntryItem> Entries) ListStorageEntries(string? relativePath)
+    private static (string Category, string KindLabel, string IconGlyph) DescribeEntry(string name, bool isDir)
+    {
+        if (isDir)
+            return ("folder", "Папка с файлами", "M3,7 V19 A2,2 0 0 0 5,21 H19 A2,2 0 0 0 21,19 V9 A2,2 0 0 0 19,7 H12 L10,4 H5 A2,2 0 0 0 3,7 Z");
+
+        var ext = Path.GetExtension(name).ToLowerInvariant();
+        return ext switch
+        {
+            ".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".bmp" or ".svg" or ".heic" =>
+                ("image", "Изображение", "M4,5 H20 A2,2 0 0 1 22,7 V17 A2,2 0 0 1 20,19 H4 A2,2 0 0 1 2,17 V7 A2,2 0 0 1 4,5 Z M8.5,10 A1.5,1.5 0 1 0 8.5,13 A1.5,1.5 0 1 0 8.5,10 Z M21,15 L16,10 L5,21"),
+            ".mp4" or ".mkv" or ".webm" or ".mov" or ".avi" =>
+                ("video", "Видео", "M2,6 A2,2 0 0 1 4,4 H14 A2,2 0 0 1 16,6 V18 A2,2 0 0 1 14,20 H4 A2,2 0 0 1 2,18 Z M16,10 L22,7 V17 L16,14 Z"),
+            ".mp3" or ".wav" or ".flac" or ".ogg" or ".m4a" or ".aac" =>
+                ("audio", "Аудио", "M9,18 V5 L21,3 V16 M9,18 A3,3 0 1 1 3,18 A3,3 0 1 1 9,18 Z M21,16 A3,3 0 1 1 15,16 A3,3 0 1 1 21,16 Z"),
+            ".pdf" =>
+                ("pdf", "Документ PDF", "M14,2 H6 A2,2 0 0 0 4,4 V20 A2,2 0 0 0 6,22 H18 A2,2 0 0 0 20,20 V8 Z M14,2 V8 H20 M8,13 H16 M8,17 H13"),
+            ".txt" or ".md" or ".json" or ".xml" or ".yaml" or ".yml" or ".log" or ".cs" or ".ts" or ".tsx" or ".js" or ".css" or ".html" or ".ini" or ".conf" =>
+                ("text", "Текстовый документ", "M14,2 H6 A2,2 0 0 0 4,4 V20 A2,2 0 0 0 6,22 H18 A2,2 0 0 0 20,20 V8 Z M14,2 V8 H20 M8,13 H16 M8,17 H16 M8,9 H10"),
+            ".zip" or ".rar" or ".7z" or ".tar" or ".gz" or ".xz" =>
+                ("archive", "Архив", "M4,4 H20 V20 H4 Z M10,4 V20 M14,4 V20 M10,8 H14 M10,12 H14"),
+            _ =>
+                ("other", string.IsNullOrEmpty(ext) ? "Файл" : $"Файл {ext.TrimStart('.').ToUpperInvariant()}", "M14,2 H6 A2,2 0 0 0 4,4 V20 A2,2 0 0 0 6,22 H18 A2,2 0 0 0 20,20 V8 Z M14,2 V8 H20")
+        };
+    }
+
+    public (string NormalizedRel, List<StorageEntryItem> Entries) ListStorageEntries(string? relativePath, string? query = null)
     {
         var root = Path.GetFullPath(string.IsNullOrWhiteSpace(Config.StorageRoot) ? @"D:\Storage" : Config.StorageRoot)
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
@@ -949,23 +1385,54 @@ public sealed class ServerMonitorService : IDisposable
             : "/" + Path.GetRelativePath(root, target).Replace('\\', '/').TrimStart('/');
 
         var di = new DirectoryInfo(target);
-        var dirs = di.GetDirectories()
-            .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(d =>
-            {
-                var vpath = "/" + Path.GetRelativePath(root, d.FullName).Replace('\\', '/').TrimStart('/');
-                return new StorageEntryItem(d.Name, true, "Папка", 0, "—", d.LastWriteTime.ToString("dd.MM.yyyy HH:mm"), d.FullName, vpath);
-            });
+        var list = new List<StorageEntryItem>();
+        var q = query?.Trim();
 
-        var files = di.GetFiles()
-            .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(f =>
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var opts = new EnumerationOptions { IgnoreInaccessible = true, RecurseSubdirectories = true };
+            foreach (var fsi in di.EnumerateFileSystemInfos("*", opts))
             {
-                var vpath = "/" + Path.GetRelativePath(root, f.FullName).Replace('\\', '/').TrimStart('/');
-                return new StorageEntryItem(f.Name, false, "Файл", f.Length, FormatBytes(f.Length), f.LastWriteTime.ToString("dd.MM.yyyy HH:mm"), f.FullName, vpath);
-            });
+                if ((fsi.Attributes & FileAttributes.System) != 0) continue;
+                if (!fsi.Name.Contains(q, StringComparison.OrdinalIgnoreCase)) continue;
+                var isDir = (fsi.Attributes & FileAttributes.Directory) != 0;
+                var size = isDir ? 0L : ((FileInfo)fsi).Length;
+                var (cat, kind, glyph) = DescribeEntry(fsi.Name, isDir);
+                var vpath = "/" + Path.GetRelativePath(root, fsi.FullName).Replace('\\', '/').TrimStart('/');
+                list.Add(new StorageEntryItem(
+                    fsi.Name, isDir, kind, cat, glyph, size,
+                    isDir ? "—" : FormatBytes(size),
+                    fsi.LastWriteTimeUtc,
+                    fsi.LastWriteTime.ToString("dd.MM.yyyy HH:mm"),
+                    fsi.FullName, vpath));
+                if (list.Count >= 400) break;
+            }
+            return (normRel, list);
+        }
 
-        return (normRel, dirs.Concat(files).ToList());
+        foreach (var d in di.EnumerateDirectories())
+        {
+            if ((d.Attributes & FileAttributes.System) != 0) continue;
+            var (cat, kind, glyph) = DescribeEntry(d.Name, true);
+            var vpath = "/" + Path.GetRelativePath(root, d.FullName).Replace('\\', '/').TrimStart('/');
+            list.Add(new StorageEntryItem(
+                d.Name, true, kind, cat, glyph, 0, "—",
+                d.LastWriteTimeUtc, d.LastWriteTime.ToString("dd.MM.yyyy HH:mm"),
+                d.FullName, vpath));
+        }
+
+        foreach (var f in di.EnumerateFiles())
+        {
+            if ((f.Attributes & FileAttributes.System) != 0) continue;
+            var (cat, kind, glyph) = DescribeEntry(f.Name, false);
+            var vpath = "/" + Path.GetRelativePath(root, f.FullName).Replace('\\', '/').TrimStart('/');
+            list.Add(new StorageEntryItem(
+                f.Name, false, kind, cat, glyph, f.Length, FormatBytes(f.Length),
+                f.LastWriteTimeUtc, f.LastWriteTime.ToString("dd.MM.yyyy HH:mm"),
+                f.FullName, vpath));
+        }
+
+        return (normRel, list);
     }
 
     public void CreateStorageFolder(string? relativeParent, string folderName)
@@ -977,16 +1444,100 @@ public sealed class ServerMonitorService : IDisposable
         Directory.CreateDirectory(Path.Combine(parent, clean));
     }
 
-    public void CopyFilesToStorage(string? relativeParent, IEnumerable<string> sourceFiles)
+    public void CopyFilesToStorage(string? relativeParent, IEnumerable<string> sourcePaths)
     {
         var parent = ResolveSafeStoragePath(relativeParent);
         Directory.CreateDirectory(parent);
-        foreach (var src in sourceFiles)
+        foreach (var src in sourcePaths)
         {
-            if (!File.Exists(src)) continue;
-            var dest = Path.Combine(parent, Path.GetFileName(src));
-            File.Copy(src, dest, overwrite: true);
+            if (File.Exists(src))
+            {
+                var dest = Path.Combine(parent, Path.GetFileName(src));
+                File.Copy(src, dest, overwrite: true);
+            }
+            else if (Directory.Exists(src))
+            {
+                CopyDirectoryRecursive(src, Path.Combine(parent, Path.GetFileName(src)));
+            }
         }
+    }
+
+    public void TransferStorageEntries(IEnumerable<string> sourceFullPaths, string? targetRelativeDir, bool move)
+    {
+        var root = Path.GetFullPath(string.IsNullOrWhiteSpace(Config.StorageRoot) ? @"D:\Storage" : Config.StorageRoot)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var targetDir = ResolveSafeStoragePath(targetRelativeDir);
+        Directory.CreateDirectory(targetDir);
+
+        foreach (var rawSrc in sourceFullPaths)
+        {
+            var src = Path.GetFullPath(rawSrc);
+            if (!src.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                throw new UnauthorizedAccessException("Выход за пределы корня хранилища запрещён.");
+
+            var name = Path.GetFileName(src);
+            var dest = Path.Combine(targetDir, name);
+            if (string.Equals(src, dest, StringComparison.OrdinalIgnoreCase))
+            {
+                if (move) continue;
+                dest = MakeUniqueCopyPath(targetDir, name, Directory.Exists(src));
+            }
+
+            if (Directory.Exists(src))
+            {
+                if (dest.StartsWith(src + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Нельзя вставить папку внутрь самой себя.");
+                if (move) Directory.Move(src, dest);
+                else CopyDirectoryRecursive(src, dest);
+            }
+            else if (File.Exists(src))
+            {
+                if (move) File.Move(src, dest, overwrite: true);
+                else File.Copy(src, dest, overwrite: true);
+            }
+        }
+    }
+
+    private static string MakeUniqueCopyPath(string targetDir, string name, bool isDir)
+    {
+        var stem = isDir ? name : Path.GetFileNameWithoutExtension(name);
+        var ext = isDir ? "" : Path.GetExtension(name);
+        for (int i = 1; i < 1000; i++)
+        {
+            var suffix = i == 1 ? " — копия" : $" — копия ({i})";
+            var candidate = Path.Combine(targetDir, $"{stem}{suffix}{ext}");
+            if (!File.Exists(candidate) && !Directory.Exists(candidate))
+                return candidate;
+        }
+        return Path.Combine(targetDir, $"{stem}_{Guid.NewGuid():N}{ext}");
+    }
+
+    private static void CopyDirectoryRecursive(string sourceDir, string targetDir)
+    {
+        Directory.CreateDirectory(targetDir);
+        foreach (var file in Directory.EnumerateFiles(sourceDir))
+            File.Copy(file, Path.Combine(targetDir, Path.GetFileName(file)), overwrite: true);
+        foreach (var dir in Directory.EnumerateDirectories(sourceDir))
+            CopyDirectoryRecursive(dir, Path.Combine(targetDir, Path.GetFileName(dir)));
+    }
+
+    public void RenameStorageEntry(string fullPath, string newName)
+    {
+        var clean = newName.Trim();
+        if (string.IsNullOrWhiteSpace(clean) || clean.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            throw new InvalidOperationException("Недопустимое имя.");
+
+        var root = Path.GetFullPath(string.IsNullOrWhiteSpace(Config.StorageRoot) ? @"D:\Storage" : Config.StorageRoot)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var src = Path.GetFullPath(fullPath);
+        if (string.Equals(src, root, StringComparison.OrdinalIgnoreCase) ||
+            !src.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException("Нельзя переименовать корень хранилища.");
+
+        var parent = Path.GetDirectoryName(src) ?? root;
+        var dst = Path.Combine(parent, clean);
+        if (Directory.Exists(src)) Directory.Move(src, dst);
+        else if (File.Exists(src)) File.Move(src, dst);
     }
 
     public void DeleteStorageEntry(string fullPath)
@@ -1004,27 +1555,29 @@ public sealed class ServerMonitorService : IDisposable
         else if (File.Exists(target)) File.Delete(target);
     }
 
-    public async Task CreateShareAsync(string username, string name, string virtualPath, int hoursValid, bool allowWrite, CancellationToken ct = default)
+    public async Task CreateShareAsync(string username, string name, string virtualPath, int hoursValid, bool allowWrite, int maxTokens = 0, string? password = null, CancellationToken ct = default)
     {
         var jwt = await GetSftpGoJwtAsync(ct);
         var id = Guid.NewGuid().ToString("N")[..22];
         var vpath = "/" + (virtualPath ?? "/").Replace('\\', '/').TrimStart('/');
         long expiresAt = hoursValid > 0 ? DateTimeOffset.UtcNow.AddHours(hoursValid).ToUnixTimeMilliseconds() : 0;
-        var payload = new
+
+        // If password is provided, obtain short-lived user token or call portal API?
+        // Actually SFTPGo REST user/shares hashes password automatically; fallback to loaddata when no password.
+        var shareObj = new Dictionary<string, object?>
         {
-            shares = new[]
-            {
-                new
-                {
-                    id,
-                    name = string.IsNullOrWhiteSpace(name) ? Path.GetFileName(vpath.TrimEnd('/')) is { Length: > 0 } n ? n : "Общая папка" : name.Trim(),
-                    scope = allowWrite ? 3 : 1,
-                    paths = new[] { vpath },
-                    username,
-                    expires_at = expiresAt
-                }
-            }
+            ["id"] = id,
+            ["name"] = string.IsNullOrWhiteSpace(name) ? (Path.GetFileName(vpath.TrimEnd('/')) is { Length: > 0 } n ? n : "Общая папка") : name.Trim(),
+            ["scope"] = allowWrite ? 3 : 1,
+            ["paths"] = new[] { vpath },
+            ["username"] = username,
+            ["expires_at"] = expiresAt,
+            ["max_tokens"] = Math.Max(0, maxTokens)
         };
+        if (!string.IsNullOrEmpty(password))
+            shareObj["password"] = password;
+
+        var payload = new { shares = new[] { shareObj } };
 
         using var req = new HttpRequestMessage(HttpMethod.Post, $"{Config.SftpGoApiUrl.TrimEnd('/')}/api/v2/loaddata?mode=1");
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
@@ -1085,6 +1638,7 @@ public sealed class ServerMonitorService : IDisposable
                 var exp = s.TryGetProperty("expires_at", out var exP) && exP.TryGetInt64(out var exV) ? exV : 0L;
                 var used = s.TryGetProperty("tokens_counter", out var tcP) && tcP.TryGetInt32(out var tcV) ? tcV : 0;
                 var maxT = s.TryGetProperty("max_tokens", out var mtP) && mtP.TryGetInt32(out var mtV) ? mtV : 0;
+                var hasPwd = s.TryGetProperty("password", out var pwP) && pwP.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(pwP.GetString());
 
                 var paths = new List<string>();
                 if (s.TryGetProperty("paths", out var pArr) && pArr.ValueKind == JsonValueKind.Array)
@@ -1096,10 +1650,10 @@ public sealed class ServerMonitorService : IDisposable
                 var isActive = exp == 0 || exp > nowMs;
                 var expLabel = exp == 0 ? "Бессрочно" : (exp <= 1 ? "Отозвана" : (exp <= nowMs ? "Истекла" : DateTimeOffset.FromUnixTimeMilliseconds(exp).ToLocalTime().ToString("dd.MM.yyyy HH:mm")));
                 var scopeLabel = (scope & 2) != 0 ? "Чтение и загрузка" : "Только чтение";
-                var shareUrl = $"{baseUrl}/web/share/{id}";
+                var shareUrl = $"{baseUrl}/web/shares/{id}";
                 var pathsLabel = paths.Count > 0 ? string.Join(", ", paths) : "/";
 
-                list.Add(new ShareLinkItem(id, name, uname, scope, scopeLabel, paths, pathsLabel, exp, expLabel, used, maxT, shareUrl, isActive));
+                list.Add(new ShareLinkItem(id, name, uname, scope, scopeLabel, paths, pathsLabel, exp, expLabel, used, maxT, hasPwd, shareUrl, isActive));
             }
         }
         return list.Where(s => s.ExpiresAtMs != 1L).OrderByDescending(s => s.IsActive).ToList();

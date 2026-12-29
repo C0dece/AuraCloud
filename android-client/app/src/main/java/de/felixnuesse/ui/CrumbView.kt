@@ -8,6 +8,7 @@ import android.widget.LinearLayout
 import androidx.appcompat.widget.TooltipCompat
 import ca.pkay.rcloneexplorer.R
 import ca.pkay.rcloneexplorer.databinding.CustomuiCrumbviewBinding
+import com.google.android.material.color.MaterialColors
 
 
 class CrumbView : LinearLayout {
@@ -82,7 +83,11 @@ class CrumbView : LinearLayout {
             textFieldPadding = getPixelFromDp(8)
         } else {
             binding.root.background = null
-            var color = resources.getColor(R.color.textColorHighlight)
+            val color = MaterialColors.getColor(
+                this,
+                com.google.android.material.R.attr.colorOnSurfaceVariant,
+                mTextDefaultColor
+            )
             binding.arrow.setColorFilter(color)
             binding.icon.setColorFilter(color)
             binding.title.setTextColor(color)

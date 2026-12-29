@@ -229,25 +229,38 @@ class DynamicRemoteConfigFragment(
                 return@forEach
             }
 
+            val localizedOption = RU_OPTION_LABELS[it.name]
+            val optionTitle = localizedOption?.first ?: it.getNameCapitalized()
+            val optionHelp = localizedOption?.second ?: it.help
+
             if(mOptionFilter.isNotBlank()) {
-                if(!it.name.contains(mOptionFilter, true) and !it.help.contains(mOptionFilter, true)) {
+                if(!it.name.contains(mOptionFilter, true) &&
+                   !it.help.contains(mOptionFilter, true) &&
+                   !optionTitle.contains(mOptionFilter, true) &&
+                   !optionHelp.contains(mOptionFilter, true)) {
                     return@forEach
                 }
             }
 
             val layout = LinearLayout(mContext)
             layout.orientation = LinearLayout.VERTICAL
+            layout.setPadding(0, 12, 0, 8)
 
             val textViewTitle = TextView(mContext)
             textViewTitle.contentDescription = it.name
-            textViewTitle.text = it.getNameCapitalized()
+            textViewTitle.text = optionTitle
+            textViewTitle.textSize = 15f
+            textViewTitle.setTextColor(convertAttributeToColor(com.google.android.material.R.attr.colorOnSurface))
             textViewTitle.typeface = Typeface.DEFAULT_BOLD
             layout.addView(textViewTitle)
 
 
             val textViewDescription = TextView(mContext)
             textViewDescription.contentDescription = it.help
-            textViewDescription.text = it.help
+            textViewDescription.text = optionHelp
+            textViewDescription.textSize = 13f
+            textViewDescription.setTextColor(convertAttributeToColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
+            textViewDescription.setPadding(0, 4, 0, 8)
             layout.addView(textViewDescription)
 
 
@@ -572,5 +585,50 @@ class DynamicRemoteConfigFragment(
             RemoteConfigHelper.setupAndWait(context, options)
             requireActivity().finish()
         }
+    }
+
+    companion object {
+        private val RU_OPTION_LABELS: Map<String, Pair<String, String>> = mapOf(
+            "host" to ("Сервер (Host)" to "Домен или IP-адрес сервера SSH/SFTP, к которому нужно подключиться."),
+            "user" to ("Пользователь" to "Имя учётной записи SSH/SFTP (по умолчанию используется текущий логин)."),
+            "port" to ("Порт SSH" to "Порт SSH-сервера (например, 22 или 2022)."),
+            "pass" to ("Пароль" to "Пароль от учётной записи SFTP или WebDAV (оставьте пустым при входе по SSH-ключу)."),
+            "key_file" to ("Файл приватного ключа (PEM)" to "Путь к файлу приватного SSH-ключа. Заполняется, если вход выполняется не по паролю."),
+            "key_pem" to ("Приватный ключ (текстом)" to "Приватный SSH-ключ в формате PEM (в одну строку или с \\n)."),
+            "pubkey_file" to ("Публичный ключ" to "Путь к файлу подписанного публичного ключа для аутентификации по сертификату."),
+            "passphrase" to ("Парольная фраза ключа" to "Пароль для расшифровки зашифрованного приватного SSH-ключа."),
+            "key_file_pass" to ("Пароль для файла ключа" to "Парольная фраза для приватного SSH-ключа из key_file."),
+            "key_use_agent" to ("Использовать SSH-агент" to "Если включено, пароль не используется и авторизация идёт через ssh-agent."),
+            "use_insecure_cipher" to ("Разрешить устаревшие шифры" to "Включить поддержку более слабых шифров и KEX для совместимости со старыми серверами."),
+            "disable_hashcheck" to ("Отключить проверку хеша" to "Не запускать удалённые команды вычисления контрольных сумм."),
+            "md5sum_command" to ("Команда md5sum" to "Команда на сервере для расчёта MD5-хеша файлов."),
+            "sha1sum_command" to ("Команда sha1sum" to "Команда на сервере для расчёта SHA1-хеша файлов."),
+            "skip_links" to ("Пропускать символические ссылки" to "Не отображать и не копировать симлинки (иначе при переходе возможны ошибки)."),
+            "subsystem" to ("Подсистема SSH" to "Имя подсистемы на удалённом хосте (по умолчанию sftp)."),
+            "server_command" to ("Команда SFTP-сервера" to "Явная команда или путь для запуска sftp-server на сервере."),
+            "set_modtime" to ("Сохранять время изменения" to "Обновлять дату модификации загруженных файлов на сервере."),
+            "set_env" to ("Переменные окружения" to "Переменные среды для удалённой сессии в формате NAME=VALUE."),
+            "ask_password" to ("Запрашивать пароль при входе" to "Позволяет интерактивно вводить пароль или код 2FA для SFTP."),
+            "idle_timeout" to ("Таймаут простоя" to "Максимальное время ожидания бездействия до закрытия соединения (0 — без ограничений)."),
+            "chunk_size" to ("Размер чанка (КБ)" to "Размер блока передачи данных по SFTP в КБ."),
+            "concurrency" to ("Параллельные запросы" to "Максимальное число одновременных запросов на один файл."),
+            "ciphers" to ("Разрешённые шифры" to "Список допустимых алгоритмов шифрования через пробел."),
+            "key_exchange" to ("Алгоритмы обмена ключами" to "Список алгоритмов key exchange (KEX) через пробел."),
+            "macs" to ("Алгоритмы MAC" to "Список кодов аутентичности сообщений (MAC) через пробел."),
+            "shell_type" to ("Тип оболочки сервера" to "ОС оболочки сервера для запуска команд контрольных сумм (unix, powershell, cmd, none)."),
+            "path_override" to ("Переопределение пути" to "Использовать отдельный путь для команд md5sum/sha1sum, отличный от SFTP."),
+            "socks_proxy" to ("SOCKS-прокси" to "Адрес SOCKS5-прокси в формате user:pass@host:port."),
+            "http_proxy" to ("HTTP-прокси" to "Адрес HTTP-прокси в формате http://user:pass@host:port."),
+            "known_hosts_file" to ("Файл known_hosts" to "Путь к файлу проверки отпечатков хоста OpenSSH known_hosts."),
+            "url" to ("URL сервера WebDAV" to "Адрес WebDAV-подключения (например, https://cloud.example.com/dav)."),
+            "vendor" to ("Тип WebDAV-сервера" to "Платформа сервера (owncloud, nextcloud, rclone, other)."),
+            "bearer_token" to ("Bearer-токен" to "Токен доступа вместо логина и пароля (устаревает при обновлении)."),
+            "bearer_token_command" to ("Команда получения токена" to "Команда для автоматического получения актуального Bearer-токена."),
+            "headers" to ("Дополнительные HTTP-заголовки" to "Список заголовков для всех запросов в формате Key,Value."),
+            "pacer_min_sleep" to ("Минимальная пауза запросов" to "Минимальная задержка между API-вызовами (например, 10ms)."),
+            "unix_socket" to ("Путь к Unix-сокету" to "Подключение через локальный Unix-сокет вместо TCP/IP."),
+            "auth_redirect" to ("Перенаправлять авторизацию" to "Передавать заголовок авторизации при HTTP-редиректах."),
+            "encoding" to ("Кодировка имён файлов" to "Правила экранирования символов в именах файлов и путей.")
+        )
     }
 }

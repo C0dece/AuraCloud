@@ -279,6 +279,10 @@ public class VirtualContentProvider extends SingleRootProvider {
                 }
             }, asyncExc);
             int size = remotes.size();
+            if (size == 0) {
+                FLog.v(TAG, "queryRoots: no configured remotes, hiding root until authorized");
+                return new MatrixCursor(DEFAULT_ROOT_PROJECTION);
+            }
             String summary = context.getResources().getQuantityString(R.plurals.virtual_content_provider_summary, size, size);
             return buildRoot(R.mipmap.ic_launcher, R.string.app_name, summary, flags);
         } else {

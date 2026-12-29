@@ -312,12 +312,16 @@ public class FileExplorerFragment extends Fragment implements   FileExplorerRecy
             }
             return false;
         });
+        int fabBgColor = com.google.android.material.color.MaterialColors.getColor(this.context, com.google.android.material.R.attr.colorPrimaryContainer, 0xFF1F394D);
+        int fabIconColor = com.google.android.material.color.MaterialColors.getColor(this.context, com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFF60CDFF);
         fab.addActionItem(new SpeedDialActionItem.Builder(R.id.fab_upload, R.drawable.ic_file_upload)
-                .setFabImageTintColor(ResourcesCompat.getColor(getResources(), R.color.colorAccent, this.context.getTheme()))
+                .setFabBackgroundColor(fabBgColor)
+                .setFabImageTintColor(fabIconColor)
                 .setLabel(getString(R.string.fab_upload_files))
                 .create());
         fab.addActionItem(new SpeedDialActionItem.Builder(R.id.fab_add_folder, R.drawable.ic_create_new_folder)
-                .setFabImageTintColor(ResourcesCompat.getColor(getResources(), R.color.colorAccent, this.context.getTheme()))
+                .setFabBackgroundColor(fabBgColor)
+                .setFabImageTintColor(fabIconColor)
                 .setLabel(getString(R.string.fab_new_folder))
                 .create());
 
@@ -767,7 +771,7 @@ public class FileExplorerFragment extends Fragment implements   FileExplorerRecy
         InputMethodManager keyboard = (InputMethodManager) getActivity().getSystemService(Context.INPUT_METHOD_SERVICE);
 
         if (isSearchMode) {
-            searchBar.setVisibility(View.INVISIBLE);
+            searchBar.setVisibility(View.GONE);
             searchButton.setVisibility(View.VISIBLE);
             searchDirContent("");
             ((EditText)searchBar.findViewById(R.id.search_field)).setText("");
@@ -775,7 +779,7 @@ public class FileExplorerFragment extends Fragment implements   FileExplorerRecy
             isSearchMode = false;
         } else {
             searchBar.setVisibility(View.VISIBLE);
-            searchButton.setVisibility(View.INVISIBLE);
+            searchButton.setVisibility(View.GONE);
             recyclerViewAdapter.setSearchMode(true);
             isSearchMode = true;
             EditText search = searchBar.findViewById(R.id.search_field);
@@ -1113,7 +1117,8 @@ public class FileExplorerFragment extends Fragment implements   FileExplorerRecy
         }
         breadcrumbView.clearCrumbs();
         breadcrumbView.setVisibility(View.GONE);
-        searchBar.setVisibility(View.INVISIBLE);
+        searchBar.setVisibility(View.GONE);
+        searchButton.setVisibility(View.GONE);
         ((FragmentActivity) context).setTitle(originalToolbarTitle);
         showNavDrawerButtonInToolbar();
         prefChangeListener = null;

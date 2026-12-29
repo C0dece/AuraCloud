@@ -173,6 +173,13 @@ public class RcloneRcd {
         // ignore chtimes errors
         // ref: https://github.com/rclone/rclone/issues/2446
         environmentValues.add("RCLONE_LOCAL_NO_SET_MODTIME=true");
+
+        // High-throughput SFTP and transfer tuning
+        environmentValues.add("RCLONE_SFTP_CHUNK_SIZE=128k");
+        environmentValues.add("RCLONE_SFTP_CONCURRENCY=64");
+        environmentValues.add("RCLONE_SFTP_DISABLE_HASHCHECK=true");
+        environmentValues.add("RCLONE_SFTP_CIPHERS=aes128-gcm@openssh.com aes256-gcm@openssh.com chacha20-poly1305@openssh.com aes128-ctr");
+        environmentValues.add("RCLONE_BUFFER_SIZE=32M");
         return environmentValues.toArray(new String[0]);
     }
 

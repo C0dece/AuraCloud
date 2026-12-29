@@ -5,6 +5,7 @@ import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.TextView;
 
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentActivity;
@@ -54,11 +55,19 @@ public class LogFragment extends Fragment {
     private void populateLogs(View v){
         Context c = v.getContext();
 
-        RecyclerView recyclerView =  v.findViewById(R.id.log_list);
+        RecyclerView recyclerView = v.findViewById(R.id.log_list);
+        TextView emptyView = v.findViewById(R.id.logs_empty);
         recyclerView.setLayoutManager(new LinearLayoutManager(c));
         recyclerView.setItemAnimator(new LandingAnimator());
 
         LogRecyclerViewAdapter recyclerViewAdapter = new LogRecyclerViewAdapter(SyncLog.getLog(c));
-        recyclerView.setAdapter(recyclerViewAdapter);
+        if (recyclerViewAdapter.getItemCount() == 0) {
+            recyclerView.setVisibility(View.GONE);
+            emptyView.setVisibility(View.VISIBLE);
+        } else {
+            recyclerView.setVisibility(View.VISIBLE);
+            emptyView.setVisibility(View.GONE);
+            recyclerView.setAdapter(recyclerViewAdapter);
+        }
     }
 }
