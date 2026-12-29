@@ -690,10 +690,19 @@ public class Rclone {
     }
 
     public Process sync(RemoteItem remoteItem, String localPath, String remotePath, int syncDirection, boolean useMD5Sum, ArrayList<FilterEntry> filters, boolean deleteExcluded) {
+        return sync(remoteItem, localPath, remotePath, syncDirection, useMD5Sum, filters, deleteExcluded, false);
+    }
+
+    public Process sync(RemoteItem remoteItem, String localPath, String remotePath, int syncDirection, boolean useMD5Sum, ArrayList<FilterEntry> filters, boolean deleteExcluded, boolean isRealtime) {
         String[] command;
         String remoteName = remoteItem.getName();
         String localRemotePath = (remoteItem.isRemoteType(RemoteItem.LOCAL)) ? getLocalRemotePathPrefix(remoteItem, context)  + "/" : "";
         String remoteSection = (remotePath.compareTo("//" + remoteName) == 0) ? remoteName + ":" + localRemotePath : remoteName + ":" + localRemotePath + remotePath;
+
+        File localDir = new File(localPath);
+        if (!localDir.exists()) {
+            localDir.mkdirs();
+        }
 
         ArrayList<String> defaultParameter = new ArrayList<>(Arrays.asList("--transfers", "6", "--checkers", "8", "--stats=1s", "--stats-log-level", "NOTICE", "--use-json-log"));
         ArrayList<String> directionParameter = new ArrayList<>();
@@ -710,6 +719,19 @@ public class Rclone {
             defaultParameter.add((filter.filterType == FilterEntry.FILTER_INCLUDE ? "+ " : "- ") + filter.filter);
         }
 
+        if (isRealtime || syncDirection == SyncDirectionObject.SYNC_BIDIRECTIONAL || syncDirection == SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL) {
+            String[] defaultExcludes = new String[] {
+                "*.tmp",
+                ".*.swp",
+                ".trash/**",
+                ".obsidian/workspace*.json"
+            };
+            for (String pattern : defaultExcludes) {
+                defaultParameter.add("--exclude");
+                defaultParameter.add(pattern);
+            }
+        }
+
         if (syncDirection == SyncDirectionObject.SYNC_LOCAL_TO_REMOTE) {
             Collections.addAll(directionParameter, "sync", localPath, remoteSection);
             directionParameter.addAll(defaultParameter);
@@ -722,11 +744,29 @@ public class Rclone {
             Collections.addAll(directionParameter, "copy", localPath, remoteSection);
             directionParameter.addAll(defaultParameter);
             command = createCommandWithOptions(directionParameter);
-        }else if (syncDirection == SyncDirectionObject.COPY_REMOTE_TO_LOCAL) {
+        } else if (syncDirection == SyncDirectionObject.COPY_REMOTE_TO_LOCAL) {
             Collections.addAll(directionParameter, "copy", remoteSection, localPath);
             directionParameter.addAll(defaultParameter);
             command = createCommandWithOptions(directionParameter);
-        }else {
+        } else if (syncDirection == SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL || syncDirection == SyncDirectionObject.SYNC_BIDIRECTIONAL) {
+            File bisyncWorkDir = new File(context.getFilesDir(), "bisync_workdir");
+            if (!bisyncWorkDir.exists()) {
+                bisyncWorkDir.mkdirs();
+            }
+            Collections.addAll(directionParameter, "bisync", localPath, remoteSection,
+                    "--workdir", bisyncWorkDir.getAbsolutePath(),
+                    "--create-empty-src-dirs",
+                    "--conflict-resolve", "newer",
+                    "--conflict-loser", "num",
+                    "--resilient",
+                    "--recover",
+                    "--force");
+            if (syncDirection == SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL) {
+                directionParameter.add("--resync");
+            }
+            directionParameter.addAll(defaultParameter);
+            command = createCommandWithOptions(directionParameter);
+        } else {
             return null;
         }
 

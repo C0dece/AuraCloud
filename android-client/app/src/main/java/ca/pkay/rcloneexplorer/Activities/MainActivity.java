@@ -74,6 +74,7 @@ import ca.pkay.rcloneexplorer.Rclone;
 import ca.pkay.rcloneexplorer.RemoteConfig.RemoteConfigHelper;
 import ca.pkay.rcloneexplorer.RuntimeConfiguration;
 import ca.pkay.rcloneexplorer.Services.StreamingService;
+import ca.pkay.rcloneexplorer.Services.RealtimeSyncService;
 import ca.pkay.rcloneexplorer.Services.TriggerService;
 import ca.pkay.rcloneexplorer.util.ActivityHelper;
 import ca.pkay.rcloneexplorer.util.AuraQuickConnectHelper;
@@ -217,6 +218,7 @@ public class MainActivity extends AppCompatActivity
         updatePermissionFragmentVisibility();
         TriggerService triggerService = new TriggerService(context);
         triggerService.queueTrigger();
+        RealtimeSyncService.syncServiceState(context);
 
         (new UpdateChecker(this)).schedule();
         AuraQuickConnectHelper.handleDeepLink(this, intent);
@@ -233,6 +235,7 @@ public class MainActivity extends AppCompatActivity
     protected void onResume() {
         super.onResume();
         updatePermissionFragmentVisibility();
+        RealtimeSyncService.requestPullAll(context);
         if(MAIN_ACTIVITY_START_LOG.equals(getIntent().getAction())){
             startLogFragment();
             navigationView.setCheckedItem(R.id.nav_logs);

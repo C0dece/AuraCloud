@@ -26,8 +26,11 @@ import androidx.core.content.pm.ShortcutManagerCompat;
 import androidx.core.graphics.drawable.IconCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 import ca.pkay.rcloneexplorer.Activities.ShortcutServiceActivity;
 import ca.pkay.rcloneexplorer.Activities.TaskActivity;
@@ -36,6 +39,7 @@ import ca.pkay.rcloneexplorer.Items.RemoteItem;
 import ca.pkay.rcloneexplorer.Items.SyncDirectionObject;
 import ca.pkay.rcloneexplorer.Items.Task;
 import ca.pkay.rcloneexplorer.R;
+import ca.pkay.rcloneexplorer.Services.RealtimeSyncService;
 import ca.pkay.rcloneexplorer.workmanager.SyncManager;
 import es.dmoral.toasty.Toasty;
 
@@ -118,6 +122,41 @@ public class TasksRecyclerViewAdapter extends RecyclerView.Adapter<TasksRecycler
             showFileMenu(v, selectedTask);
         });
 
+        holder.realtimeBadge.setVisibility(selectedTask.getRealtimeEnabled() ? View.VISIBLE : View.GONE);
+        holder.statusText.setText(formatStatusText(selectedTask));
+        holder.syncNowButton.setOnClickListener(v -> {
+            if (selectedTask.getRealtimeEnabled()) {
+                RealtimeSyncService.syncTaskNow(context, selectedTask.getId());
+            } else {
+                startTask(selectedTask);
+            }
+        });
+
+    }
+
+    private String formatStatusText(Task task) {
+        RealtimeSyncService.TaskStatus runtime = RealtimeSyncService.getStatus(task.getId());
+        long lastTs = Math.max(task.getLastSyncTimestamp(), runtime.getLastSyncTimestamp());
+        String timeStr = lastTs > 0
+                ? context.getString(R.string.realtime_last_sync, new SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(new Date(lastTs)))
+                : context.getString(R.string.realtime_status_never);
+
+        switch (runtime.getState()) {
+            case SYNCING:
+                return context.getString(R.string.realtime_status_syncing);
+            case PENDING:
+                return context.getString(R.string.realtime_status_pending) + " · " + timeStr;
+            case OFFLINE:
+                return context.getString(R.string.realtime_status_offline) + " · " + timeStr;
+            case ERROR:
+                return context.getString(R.string.realtime_status_error) + " · " + timeStr;
+            case IDLE:
+            default:
+                if (task.getPendingLocalChanges()) {
+                    return context.getString(R.string.realtime_status_pending) + " · " + timeStr;
+                }
+                return timeStr;
+        }
     }
 
     public void addTask(Task data) {
@@ -180,6 +219,7 @@ public class TasksRecyclerViewAdapter extends RecyclerView.Adapter<TasksRecycler
                     break;
                 case R.id.action_delete_task:
                     new DatabaseHandler(context).deleteTask(task.getId());
+                    RealtimeSyncService.syncServiceState(context);
                     notifyDataSetChanged();
                     removeItem(task);
                     break;
@@ -216,6 +256,9 @@ public class TasksRecyclerViewAdapter extends RecyclerView.Adapter<TasksRecycler
         final TextView fromPath;
         final ImageButton fileOptions;
         final TextView taskSyncDirection;
+        final TextView realtimeBadge;
+        final TextView statusText;
+        final View syncNowButton;
 
         ViewHolder(View itemView) {
             super(itemView);
@@ -230,6 +273,9 @@ public class TasksRecyclerViewAdapter extends RecyclerView.Adapter<TasksRecycler
             this.fromPath = view.findViewById(R.id.fromPath);
             this.taskSyncDirection = view.findViewById(R.id.task_sync_direction);
             this.fileOptions = view.findViewById(R.id.file_options);
+            this.realtimeBadge = view.findViewById(R.id.task_realtime_badge);
+            this.statusText = view.findViewById(R.id.task_status_text);
+            this.syncNowButton = view.findViewById(R.id.task_sync_now_button);
         }
     }
 

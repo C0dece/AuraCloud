@@ -18,12 +18,20 @@ import ca.pkay.rcloneexplorer.Database.DatabaseHandler;
 import ca.pkay.rcloneexplorer.R;
 import ca.pkay.rcloneexplorer.RecyclerViewAdapters.TasksRecyclerViewAdapter;
 import ca.pkay.rcloneexplorer.Activities.TaskActivity;
+import ca.pkay.rcloneexplorer.Services.RealtimeSyncService;
 import es.dmoral.toasty.Toasty;
 import jp.wasabeef.recyclerview.animators.LandingAnimator;
 
 public class TasksFragment extends Fragment {
 
     private View fragmentView;
+    private TasksRecyclerViewAdapter recyclerViewAdapter;
+    private final RealtimeSyncService.StatusListener statusListener = () -> {
+        Activity activity = getActivity();
+        if (activity != null && recyclerViewAdapter != null) {
+            activity.runOnUiThread(() -> recyclerViewAdapter.notifyDataSetChanged());
+        }
+    };
 
     public TasksFragment() {
         // Required empty public constructor
@@ -64,6 +72,13 @@ public class TasksFragment extends Fragment {
         super.onResume();
         populateTaskList(fragmentView);
         updateVisibilities(fragmentView);
+        RealtimeSyncService.addListener(statusListener);
+    }
+
+    @Override
+    public void onPause() {
+        RealtimeSyncService.removeListener(statusListener);
+        super.onPause();
     }
 
     @Override
@@ -92,7 +107,7 @@ public class TasksFragment extends Fragment {
         recyclerView.setLayoutManager(new LinearLayoutManager(c));
         recyclerView.setItemAnimator(new LandingAnimator());
 
-        TasksRecyclerViewAdapter recyclerViewAdapter = new TasksRecyclerViewAdapter(dbHandler.getAllTasks(), c);
+        recyclerViewAdapter = new TasksRecyclerViewAdapter(dbHandler.getAllTasks(), c);
         recyclerView.setAdapter(recyclerViewAdapter);
         recyclerView.addOnChildAttachStateChangeListener(new RecyclerView.OnChildAttachStateChangeListener() {
             @Override public void onChildViewAttachedToWindow(final View view) { updateVisibilities(fragmentView); }

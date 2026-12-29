@@ -95,6 +95,7 @@ public sealed class SettingsAndSecrets
                     if (parsed.VfsCacheMaxSizeGb is < 5 or > 500)
                         parsed.VfsCacheMaxSizeGb = 25;
                     parsed.ExtraMounts ??= new();
+                    parsed.OfflineMirrors ??= new();
                     return parsed;
                 }
             }

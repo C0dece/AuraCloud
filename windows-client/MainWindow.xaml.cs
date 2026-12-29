@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     private readonly RcloneMountService _mountService;
     private readonly DownloadManagerService _downloadManager;
     private readonly VaultSyncService _vaultService;
+    private readonly OfflineMirrorService _offlineMirrorService;
     private readonly Action _openQuickPicker;
     private readonly Action<AppSettings> _applyHotkeySettings;
     private readonly ClientUpdateService _updateService = new();
@@ -37,6 +38,7 @@ public partial class MainWindow : Window
         RcloneMountService mountService,
         DownloadManagerService downloadManager,
         VaultSyncService vaultService,
+        OfflineMirrorService offlineMirrorService,
         Action openQuickPicker,
         Action<AppSettings> applyHotkeySettings,
         Action exitAction,
@@ -49,6 +51,7 @@ public partial class MainWindow : Window
         _mountService = mountService;
         _downloadManager = downloadManager;
         _vaultService = vaultService;
+        _offlineMirrorService = offlineMirrorService;
         _openQuickPicker = openQuickPicker;
         _applyHotkeySettings = applyHotkeySettings;
         _exitAction = exitAction;
@@ -63,6 +66,7 @@ public partial class MainWindow : Window
 
         _mountService.StateChanged += (_, msg) => Dispatcher.Invoke(() => UpdateStatusVisuals(msg));
         _downloadManager.TasksChanged += () => Dispatcher.Invoke(RefreshDownloadsUi);
+        _offlineMirrorService.StatusChanged += () => Dispatcher.Invoke(RefreshOfflineUi);
         Activated += (_, _) =>
         {
             if (_isAuthorized || _vaultService.HasLocalCache)
@@ -76,6 +80,7 @@ public partial class MainWindow : Window
         RefreshDriveOptions();
         SetAuthorizedState(_isAuthorized);
         RefreshDownloadsUi();
+        RefreshOfflineUi();
         RefreshVfsCacheUsage();
         SidebarVersionText.Text = $"v{ClientUpdateService.CurrentVersion}";
         UpdateVersionText.Text = $"Текущая версия: v{ClientUpdateService.CurrentVersion}";
@@ -88,6 +93,7 @@ public partial class MainWindow : Window
         _isAuthorized = authorized;
         NavDriveBtn.Visibility = authorized ? Visibility.Visible : Visibility.Collapsed;
         NavDownloadsBtn.Visibility = authorized ? Visibility.Visible : Visibility.Collapsed;
+        NavOfflineBtn.Visibility = authorized ? Visibility.Visible : Visibility.Collapsed;
         NavPasswordsBtn.Visibility = (authorized || _vaultService.HasLocalCache) ? Visibility.Visible : Visibility.Collapsed;
         LogoutBtn.Visibility = authorized ? Visibility.Visible : Visibility.Collapsed;
 
@@ -97,10 +103,12 @@ public partial class MainWindow : Window
                 PasswordBox.Password = string.Empty;
             if (NavDriveBtn.IsChecked == true || PanelDrive.Visibility == Visibility.Visible ||
                 NavDownloadsBtn.IsChecked == true || PanelDownloads.Visibility == Visibility.Visible ||
+                NavOfflineBtn.IsChecked == true || PanelOffline.Visibility == Visibility.Visible ||
                 (!_vaultService.HasLocalCache && (NavPasswordsBtn.IsChecked == true || PanelPasswords.Visibility == Visibility.Visible)))
                 NavConnectBtn.IsChecked = true;
             PanelDrive.Visibility = Visibility.Collapsed;
             PanelDownloads.Visibility = Visibility.Collapsed;
+            PanelOffline.Visibility = Visibility.Collapsed;
             if (!_vaultService.HasLocalCache)
                 PanelPasswords.Visibility = Visibility.Collapsed;
             PanelConnect.Visibility = NavConnectBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
@@ -160,6 +168,7 @@ public partial class MainWindow : Window
         if (PanelDrive is null) return;
         PanelDrive.Visibility = NavDriveBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PanelDownloads.Visibility = NavDownloadsBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PanelOffline.Visibility = NavOfflineBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PanelPasswords.Visibility = NavPasswordsBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PanelConnect.Visibility = NavConnectBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PanelSettings.Visibility = NavSettingsBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
@@ -169,6 +178,8 @@ public partial class MainWindow : Window
             RefreshVfsCacheUsage();
         if (NavDownloadsBtn.IsChecked == true)
             RefreshDownloadsUi();
+        if (NavOfflineBtn.IsChecked == true)
+            RefreshOfflineUi();
         if (NavPasswordsBtn.IsChecked == true)
         {
             PasswordsControl.RefreshState();
@@ -1475,6 +1486,286 @@ public partial class MainWindow : Window
             InstallUpdateBtn.Content = "Установить обновление";
         }
     }
+
+    #region Offline Mirrors
+
+    private void OnOfflinePickRemoteClick(object sender, RoutedEventArgs e)
+    {
+        var mounted = _mountService.MountedDrive;
+        if (string.IsNullOrEmpty(mounted) || !Directory.Exists($"{mounted}\\"))
+        {
+            ShowOfflineNotice("Диск не подключён — введите путь на сервере вручную (например, /Obsidian).");
+            return;
+        }
+
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Выберите папку на подключённом диске AuraCloud",
+            InitialDirectory = $"{mounted}\\"
+        };
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        var selected = dialog.FolderName;
+        var root = $"{mounted}\\";
+        if (!selected.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+        {
+            ShowOfflineNotice($"Выберите папку внутри диска {mounted}\\.");
+            return;
+        }
+
+        var rel = selected[root.Length..].Replace('\\', '/').Trim('/');
+        OfflineRemotePathBox.Text = string.IsNullOrEmpty(rel) ? "/" : $"/{rel}";
+        if (string.IsNullOrWhiteSpace(OfflineNameBox.Text) && !string.IsNullOrEmpty(rel))
+            OfflineNameBox.Text = Path.GetFileName(selected);
+        OfflineNoticeBanner.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnOfflinePickLocalClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Выберите локальную папку для офлайн-копии"
+        };
+        if (Directory.Exists(OfflineLocalPathBox.Text))
+            dialog.InitialDirectory = OfflineLocalPathBox.Text;
+
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        OfflineLocalPathBox.Text = dialog.FolderName;
+        if (string.IsNullOrWhiteSpace(OfflineNameBox.Text))
+            OfflineNameBox.Text = Path.GetFileName(dialog.FolderName.TrimEnd('\\', '/'));
+    }
+
+    private void OnOfflineAddClick(object sender, RoutedEventArgs e)
+    {
+        var remotePath = OfflineRemotePathBox.Text.Trim().Replace('\\', '/');
+        if (string.IsNullOrEmpty(remotePath))
+            remotePath = "/";
+        if (!remotePath.StartsWith('/'))
+            remotePath = "/" + remotePath;
+
+        var localPath = OfflineLocalPathBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(localPath))
+        {
+            ShowOfflineNotice("Укажите локальную папку на ПК.");
+            return;
+        }
+
+        var name = OfflineNameBox.Text.Trim();
+        if (string.IsNullOrEmpty(name))
+            name = Path.GetFileName(localPath.TrimEnd('\\', '/')) ?? "Офлайн-папка";
+
+        try
+        {
+            Directory.CreateDirectory(localPath);
+        }
+        catch (Exception ex)
+        {
+            ShowOfflineNotice($"Не удалось создать локальную папку: {ex.Message}");
+            return;
+        }
+
+        var settings = _store.LoadSettings();
+        var pair = new OfflineMirrorPair
+        {
+            Name = name,
+            RemotePath = remotePath,
+            LocalPath = localPath,
+            Enabled = true,
+            RealtimeEnabled = OfflineRealtimeCheck.IsChecked == true,
+            Initialized = false
+        };
+        settings.OfflineMirrors.Add(pair);
+        _store.SaveSettings(settings);
+        _settings = settings;
+
+        OfflineNameBox.Text = string.Empty;
+        OfflineRemotePathBox.Text = "/";
+        OfflineLocalPathBox.Text = string.Empty;
+        OfflineNoticeBanner.Visibility = Visibility.Collapsed;
+
+        _offlineMirrorService.ReloadWatchers();
+        RefreshOfflineUi();
+        _ = _offlineMirrorService.SyncNowAsync(pair.Id);
+    }
+
+    private void OnOfflineSyncAllClick(object sender, RoutedEventArgs e)
+    {
+        _offlineMirrorService.TriggerPullAll();
+        RefreshOfflineUi();
+    }
+
+    private void ShowOfflineNotice(string text)
+    {
+        OfflineNoticeText.Text = text;
+        OfflineNoticeBanner.Visibility = Visibility.Visible;
+    }
+
+    private void RefreshOfflineUi()
+    {
+        if (OfflineListPanel is null) return;
+        var pairs = _store.LoadSettings().OfflineMirrors;
+        OfflineListPanel.Children.Clear();
+        OfflineEmptyState.Visibility = pairs.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        foreach (var pair in pairs)
+        {
+            var status = _offlineMirrorService.GetStatus(pair.Id);
+            var card = new Border
+            {
+                Margin = new Thickness(0, 0, 0, 10)
+            };
+            card.SetResourceReference(StyleProperty, "SectionCardStyle");
+
+            var root = new StackPanel();
+
+            var header = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var title = new TextBlock
+            {
+                Text = pair.Name,
+                FontSize = 14,
+                FontWeight = FontWeights.SemiBold,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            Grid.SetColumn(title, 0);
+            header.Children.Add(title);
+
+            var statusText = FormatOfflineStatus(status, pair);
+            var statusBlock = new TextBlock
+            {
+                Text = statusText,
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(12, 0, 0, 0)
+            };
+            statusBlock.SetResourceReference(
+                TextBlock.ForegroundProperty,
+                status.State == OfflineMirrorState.Error
+                    ? "DangerBrush"
+                    : status.State == OfflineMirrorState.Syncing
+                        ? "AccentBrush"
+                        : "TextSecondaryBrush");
+            Grid.SetColumn(statusBlock, 1);
+            header.Children.Add(statusBlock);
+            root.Children.Add(header);
+
+            var pathsBlock = new TextBlock
+            {
+                Text = $"Сервер: {pair.RemotePath}  ↔  ПК: {pair.LocalPath}",
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 10)
+            };
+            pathsBlock.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+            root.Children.Add(pathsBlock);
+
+            var actions = new Grid();
+            actions.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var realtimeToggle = new System.Windows.Controls.CheckBox
+            {
+                Content = "Автосинхронизация",
+                IsChecked = pair.RealtimeEnabled,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            realtimeToggle.SetResourceReference(ForegroundProperty, "TextPrimaryBrush");
+            var pairId = pair.Id;
+            realtimeToggle.Click += (_, _) =>
+            {
+                var st = _store.LoadSettings();
+                var target = st.OfflineMirrors.FirstOrDefault(p => p.Id == pairId);
+                if (target is null) return;
+                target.RealtimeEnabled = realtimeToggle.IsChecked == true;
+                _store.SaveSettings(st);
+                _settings = st;
+                _offlineMirrorService.ReloadWatchers();
+            };
+            Grid.SetColumn(realtimeToggle, 0);
+            actions.Children.Add(realtimeToggle);
+
+            var btnRow = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+
+            var syncBtn = new System.Windows.Controls.Button
+            {
+                Content = "Синхр. сейчас",
+                Margin = new Thickness(0, 0, 8, 0)
+            };
+            syncBtn.SetResourceReference(StyleProperty, "SecondaryButtonStyle");
+            syncBtn.Click += (_, _) => _ = _offlineMirrorService.SyncNowAsync(pairId);
+            btnRow.Children.Add(syncBtn);
+
+            var openBtn = new System.Windows.Controls.Button
+            {
+                Content = "Открыть",
+                Margin = new Thickness(0, 0, 8, 0)
+            };
+            openBtn.SetResourceReference(StyleProperty, "SecondaryButtonStyle");
+            var localPathCopy = pair.LocalPath;
+            openBtn.Click += (_, _) =>
+            {
+                try
+                {
+                    Directory.CreateDirectory(localPathCopy);
+                    Process.Start(new ProcessStartInfo("explorer.exe", $"\"{localPathCopy}\"") { UseShellExecute = true });
+                }
+                catch (Exception ex)
+                {
+                    ShowOfflineNotice($"Не удалось открыть папку: {ex.Message}");
+                }
+            };
+            btnRow.Children.Add(openBtn);
+
+            var deleteBtn = new System.Windows.Controls.Button
+            {
+                Content = "Удалить"
+            };
+            deleteBtn.SetResourceReference(StyleProperty, "SecondaryButtonStyle");
+            deleteBtn.Click += (_, _) =>
+            {
+                var st = _store.LoadSettings();
+                st.OfflineMirrors.RemoveAll(p => p.Id == pairId);
+                _store.SaveSettings(st);
+                _settings = st;
+                _offlineMirrorService.RemovePairState(pairId);
+                RefreshOfflineUi();
+            };
+            btnRow.Children.Add(deleteBtn);
+
+            Grid.SetColumn(btnRow, 1);
+            actions.Children.Add(btnRow);
+            root.Children.Add(actions);
+
+            card.Child = root;
+            OfflineListPanel.Children.Add(card);
+        }
+    }
+
+    private static string FormatOfflineStatus(OfflineMirrorStatus status, OfflineMirrorPair pair)
+    {
+        var lastUtc = status.LastSyncUtc ?? pair.LastSyncUtc;
+        var timePart = lastUtc.HasValue
+            ? $"Обновлено: {lastUtc.Value.ToLocalTime():dd.MM HH:mm}"
+            : "Ещё не синхронизировано";
+
+        return status.State switch
+        {
+            OfflineMirrorState.Syncing => "Синхронизация…",
+            OfflineMirrorState.Pending => $"Ожидает отправки · {timePart}",
+            OfflineMirrorState.Offline => $"Нет сети (в очереди) · {timePart}",
+            OfflineMirrorState.Error => string.IsNullOrWhiteSpace(status.Message)
+                ? $"Ошибка · {timePart}"
+                : $"Ошибка: {status.Message}",
+            _ => pair.PendingLocalChanges ? $"Ожидает отправки · {timePart}" : timePart
+        };
+    }
+
+    #endregion
 
     private static string FormatBytes(long bytes)
     {

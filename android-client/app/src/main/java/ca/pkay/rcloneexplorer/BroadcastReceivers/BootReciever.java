@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 
+import ca.pkay.rcloneexplorer.Services.RealtimeSyncService;
 import ca.pkay.rcloneexplorer.Services.TriggerService;
 
 public class BootReciever extends BroadcastReceiver {
@@ -12,6 +13,7 @@ public class BootReciever extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         if (intent.getAction().equals("android.intent.action.BOOT_COMPLETED")) {
             new TriggerService(context).queueTrigger();
+            RealtimeSyncService.syncServiceState(context);
         }
     }
 }

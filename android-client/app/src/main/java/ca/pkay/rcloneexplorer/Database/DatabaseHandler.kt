@@ -17,6 +17,9 @@ import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TASK_AD
 import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TASK_ADD_FILTER_ID
 import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TASK_ADD_FOLLOWUPS_FAIL
 import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TASK_ADD_FOLLOWUPS_SUCCESS
+import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TASK_ADD_LAST_SYNC_TIMESTAMP
+import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TASK_ADD_PENDING_LOCAL_CHANGES
+import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TASK_ADD_REALTIME_ENABLED
 import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TRIGGER_ADD_TYPE
 import ca.pkay.rcloneexplorer.Items.Filter
 import ca.pkay.rcloneexplorer.Items.Task
@@ -37,6 +40,9 @@ class DatabaseHandler(context: Context?) :
         sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_DELETE_EXCLUDED)
         sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_FOLLOWUPS_FAIL)
         sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_FOLLOWUPS_SUCCESS)
+        sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_REALTIME_ENABLED)
+        sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_LAST_SYNC_TIMESTAMP)
+        sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_PENDING_LOCAL_CHANGES)
     }
 
     override fun onUpgrade(sqLiteDatabase: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -58,6 +64,11 @@ class DatabaseHandler(context: Context?) :
         if (oldVersion < 6) {
             sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_FOLLOWUPS_FAIL)
             sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_FOLLOWUPS_SUCCESS)
+        }
+        if (oldVersion < 7) {
+            sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_REALTIME_ENABLED)
+            sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_LAST_SYNC_TIMESTAMP)
+            sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_PENDING_LOCAL_CHANGES)
         }
     }
 
@@ -143,7 +154,10 @@ class DatabaseHandler(context: Context?) :
             Task.COLUMN_NAME_FILTER_ID,
             Task.COLUMN_NAME_DELETE_EXCLUDED,
             Task.COLUMN_NAME_ONFAIL_FOLLOWUP,
-            Task.COLUMN_NAME_ONSUCCESS_FOLLOWUP
+            Task.COLUMN_NAME_ONSUCCESS_FOLLOWUP,
+            Task.COLUMN_NAME_REALTIME_ENABLED,
+            Task.COLUMN_NAME_LAST_SYNC_TIMESTAMP,
+            Task.COLUMN_NAME_PENDING_LOCAL_CHANGES
         )
 
     private fun taskFromCursor(cursor: Cursor): Task {
@@ -160,6 +174,9 @@ class DatabaseHandler(context: Context?) :
         task.deleteExcluded = getBoolean(cursor, 10)
         task.onFailFollowup = cursor.getLong(11)
         task.onSuccessFollowup = cursor.getLong(12)
+        task.realtimeEnabled = cursor.getInt(13) == 1
+        task.lastSyncTimestamp = cursor.getLong(14)
+        task.pendingLocalChanges = cursor.getInt(15) == 1
         return task
     }
 
@@ -192,6 +209,9 @@ class DatabaseHandler(context: Context?) :
         values.put(Task.COLUMN_NAME_DELETE_EXCLUDED, task.deleteExcluded)
         values.put(Task.COLUMN_NAME_ONFAIL_FOLLOWUP, task.onFailFollowup)
         values.put(Task.COLUMN_NAME_ONSUCCESS_FOLLOWUP, task.onSuccessFollowup)
+        values.put(Task.COLUMN_NAME_REALTIME_ENABLED, if (task.realtimeEnabled) 1 else 0)
+        values.put(Task.COLUMN_NAME_LAST_SYNC_TIMESTAMP, task.lastSyncTimestamp)
+        values.put(Task.COLUMN_NAME_PENDING_LOCAL_CHANGES, if (task.pendingLocalChanges) 1 else 0)
         return values
     }
 

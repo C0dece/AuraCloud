@@ -28,10 +28,13 @@ import ca.pkay.rcloneexplorer.Items.SyncDirectionObject
 import ca.pkay.rcloneexplorer.Items.Task
 import ca.pkay.rcloneexplorer.R
 import ca.pkay.rcloneexplorer.Rclone
+import ca.pkay.rcloneexplorer.Services.RealtimeSyncService
 import ca.pkay.rcloneexplorer.SpinnerAdapters.FilterSpinnerAdapter
 import ca.pkay.rcloneexplorer.util.ActivityHelper
+import ca.pkay.rcloneexplorer.util.PermissionManager
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import es.dmoral.toasty.Toasty
+import java.io.File
 import java.io.UnsupportedEncodingException
 import java.net.URLDecoder
 
@@ -50,6 +53,8 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
 
     private lateinit var switchWifi: Switch
     private lateinit var switchMD5sum: Switch
+    private lateinit var switchRealtime: Switch
+    private lateinit var localPathPickButton: Button
 
 
     private lateinit var filterDropdown: Spinner
@@ -134,6 +139,8 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
         fab = findViewById(R.id.saveButton)
         switchWifi = findViewById(R.id.task_wifionly)
         switchMD5sum = findViewById(R.id.task_md5sum)
+        switchRealtime = findViewById(R.id.task_realtime_sync)
+        localPathPickButton = findViewById(R.id.task_local_path_pick_button)
 
         rcloneInstance = Rclone(this)
         dbHandler = DatabaseHandler(this)
@@ -175,6 +182,16 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
         findViewById<TextView>(R.id.task_title_textfield).text = existingTask?.title
         switchWifi.isChecked = existingTask?.wifionly ?: false
         switchMD5sum.isChecked = existingTask?.md5sum ?: false
+        switchRealtime.isChecked = existingTask?.realtimeEnabled ?: false
+        switchRealtime.setOnCheckedChangeListener { _, isChecked ->
+            if (isChecked) {
+                val pm = PermissionManager(this)
+                if (!pm.grantedStorage()) {
+                    Toasty.info(this, getString(R.string.realtime_storage_permission_required), Toast.LENGTH_LONG, true).show()
+                    pm.requestStorage(this)
+                }
+            }
+        }
         switchDeleteExcluded.isChecked = existingTask?.deleteExcluded ?: false
         prepareSyncDirectionDropdown()
         prepareLocal()
@@ -220,7 +237,10 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
     private fun persistTaskChanges() {
         val updatedTask = getTaskValues(existingTask!!.id)
         if (updatedTask != null) {
+            updatedTask.lastSyncTimestamp = existingTask!!.lastSyncTimestamp
+            updatedTask.pendingLocalChanges = existingTask!!.pendingLocalChanges
             dbHandler.updateTask(updatedTask)
+            RealtimeSyncService.syncServiceState(this)
             finish()
         }
     }
@@ -229,6 +249,7 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
         val newTask = getTaskValues(0)
         if (newTask != null) {
             dbHandler.createTask(newTask)
+            RealtimeSyncService.syncServiceState(this)
             finish()
         }
     }
@@ -238,18 +259,29 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
         taskToPopulate.title = findViewById<EditText>(R.id.task_title_textfield).text.toString()
         val remotename = remoteDropdown.selectedItem.toString()
         taskToPopulate.remoteId = remotename
-        val direction = syncDirection.selectedItemPosition + 1
+        val selectedPosition = syncDirection.selectedItemPosition
+        val direction = if (selectedPosition == 4) {
+            val prevDir = existingTask?.direction
+            if (prevDir == SyncDirectionObject.SYNC_BIDIRECTIONAL) {
+                SyncDirectionObject.SYNC_BIDIRECTIONAL
+            } else {
+                SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL
+            }
+        } else {
+            selectedPosition + 1
+        }
         for (ri in rcloneInstance.remotes) {
             if (ri.name == taskToPopulate.remoteId) {
                 taskToPopulate.remoteType = ri.type
             }
         }
         taskToPopulate.remotePath = remotePath.text.toString()
-        taskToPopulate.localPath = localPath.text.toString()
+        taskToPopulate.localPath = localPath.text.toString().trim()
         taskToPopulate.direction = direction
 
         taskToPopulate.wifionly = switchWifi.isChecked
         taskToPopulate.md5sum = switchMD5sum.isChecked
+        taskToPopulate.realtimeEnabled = switchRealtime.isChecked
         taskToPopulate.deleteExcluded = switchDeleteExcluded.isChecked
         taskToPopulate.filterId = if(filterDropdown.selectedItemPosition == 0 || filterDropdown.selectedItemPosition == -1) null else filterItems[filterDropdown.selectedItemPosition - 1].id
         taskToPopulate.onFailFollowup = (onFailDropdown.selectedItem as TaskNameIdPair).id
@@ -273,6 +305,10 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
                 true
             ).show()
             return null
+        }
+        val localDir = File(taskToPopulate.localPath)
+        if (!localDir.exists() && PermissionManager(this).grantedStorage()) {
+            localDir.mkdirs()
         }
         return taskToPopulate
     }
@@ -306,14 +342,11 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
         existingTask.let {
             localPath.setText(it?.localPath ?: "")
         }
-        localPath.onFocusChangeListener =
-            View.OnFocusChangeListener { v: View?, hasFocus: Boolean ->
-                if (hasFocus) {
-                    val intent = Intent(this.applicationContext, FilePicker::class.java)
-                    intent.putExtra(FilePicker.FILE_PICKER_PICK_DESTINATION_TYPE, true)
-                    startActivityForResult(intent, REQUEST_CODE_FP_LOCAL)
-                }
-            }
+        localPathPickButton.setOnClickListener {
+            val intent = Intent(this.applicationContext, FilePicker::class.java)
+            intent.putExtra(FilePicker.FILE_PICKER_PICK_DESTINATION_TYPE, true)
+            startActivityForResult(intent, REQUEST_CODE_FP_LOCAL)
+        }
     }
 
     private fun prepareRemote() {
@@ -491,7 +524,13 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
 
             override fun onNothingSelected(adapterView: AdapterView<*>?) {}
         }
-        syncDirection.setSelection((((existingTask?.direction?.minus(1)) ?: 0)) )
+        val initialIndex = when (existingTask?.direction) {
+            SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL,
+            SyncDirectionObject.SYNC_BIDIRECTIONAL -> 4
+            null -> 0
+            else -> (existingTask!!.direction - 1).coerceIn(0, options.size - 1)
+        }
+        syncDirection.setSelection(initialIndex)
     }
 
     private fun updateSpinnerDescription(value: Int) {

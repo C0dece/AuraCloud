@@ -31,6 +31,7 @@ public partial class App : System.Windows.Application
     private readonly AuraCloudApiClient _apiClient = new();
     private readonly RcloneMountService _mountService = new();
     private VaultSyncService? _vaultService;
+    private OfflineMirrorService? _offlineMirrorService;
     private GlobalHotkeyService? _hotkeyService;
     private QuickPassWindow? _quickPassWindow;
     private DownloadManagerService? _downloadManager;
@@ -82,6 +83,9 @@ public partial class App : System.Windows.Application
         _downloadManager = new DownloadManagerService(_store, _apiClient);
         _downloadManager.TasksChanged += OnDownloadsChanged;
         _vaultService = new VaultSyncService(_store, _apiClient);
+        _offlineMirrorService = new OfflineMirrorService(_store);
+        if (!noMutex && _isAuthorized)
+            _offlineMirrorService.ReloadWatchers();
 
         if (!noMutex)
         {
@@ -97,6 +101,7 @@ public partial class App : System.Windows.Application
             _mountService,
             _downloadManager,
             _vaultService,
+            _offlineMirrorService,
             OpenQuickPicker,
             ApplyGlobalHotkeySettings,
             RequestAppExit,
@@ -193,6 +198,15 @@ public partial class App : System.Windows.Application
     private void OnAuthStateChanged(bool authorized)
     {
         _isAuthorized = authorized;
+        if (authorized)
+        {
+            _offlineMirrorService?.ReloadWatchers();
+            _offlineMirrorService?.TriggerPullAll();
+        }
+        else
+        {
+            _offlineMirrorService?.StopAllWatchers();
+        }
         Dispatcher.Invoke(() =>
         {
             ApplyTrayAuthState();
@@ -425,6 +439,9 @@ public partial class App : System.Windows.Application
 
         _vaultService?.Dispose();
         _vaultService = null;
+
+        _offlineMirrorService?.Dispose();
+        _offlineMirrorService = null;
 
         _mountService.ForceUnmountSync();
         _mountService.Dispose();

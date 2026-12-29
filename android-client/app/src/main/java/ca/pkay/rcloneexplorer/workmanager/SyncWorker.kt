@@ -15,10 +15,12 @@ import androidx.work.Worker
 import androidx.work.WorkerParameters
 import ca.pkay.rcloneexplorer.Database.DatabaseHandler
 import ca.pkay.rcloneexplorer.Items.RemoteItem
+import ca.pkay.rcloneexplorer.Items.SyncDirectionObject
 import ca.pkay.rcloneexplorer.Items.Task
 import ca.pkay.rcloneexplorer.Log2File
 import ca.pkay.rcloneexplorer.R
 import ca.pkay.rcloneexplorer.Rclone
+import ca.pkay.rcloneexplorer.Services.RealtimeSyncService
 import ca.pkay.rcloneexplorer.notifications.GenericSyncNotification
 import ca.pkay.rcloneexplorer.notifications.ReportNotifications
 import ca.pkay.rcloneexplorer.notifications.SyncServiceNotifications
@@ -27,6 +29,8 @@ import ca.pkay.rcloneexplorer.notifications.support.StatusObject
 import ca.pkay.rcloneexplorer.util.FLog
 import ca.pkay.rcloneexplorer.util.SyncLog
 import ca.pkay.rcloneexplorer.util.WifiConnectivitiyUtil
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import org.json.JSONException
 import org.json.JSONObject
@@ -156,19 +160,44 @@ class SyncWorker (private var mContext: Context, workerParams: WorkerParameters)
             mTitle = mTask.remotePath
         }
         if(arePreconditionsMet()) {
-            val taskFilter = if(mTask.filterId != null ) mDatabase.getFilter(mTask.filterId!!) else null;
+            val taskFilter = if(mTask.filterId != null ) mDatabase.getFilter(mTask.filterId!!) else null
             val taskFilterList = taskFilter?.getFilters() ?: ArrayList()
-            sRcloneProcess = mRclone.sync(
-                remoteItem,
-                mTask.localPath,
-                mTask.remotePath,
-                mTask.direction,
-                mTask.md5sum,
-                taskFilterList,
-                mTask.deleteExcluded
-            )
-            handleSync(mTitle)
+            val mutex = RealtimeSyncService.getTaskMutex(mTask.id)
+            runBlocking {
+                mutex.withLock {
+                    RealtimeSyncService.updateStatus(mTask.id, RealtimeSyncService.SyncState.SYNCING, mTask.lastSyncTimestamp)
+                    sRcloneProcess = mRclone.sync(
+                        remoteItem,
+                        mTask.localPath,
+                        mTask.remotePath,
+                        mTask.direction,
+                        mTask.md5sum,
+                        taskFilterList,
+                        mTask.deleteExcluded,
+                        mTask.realtimeEnabled
+                    )
+                    handleSync(mTitle)
+                    if (failureReason == FAILURE_REASON.NO_FAILURE && sRcloneProcess?.exitValue() == 0) {
+                        val now = System.currentTimeMillis()
+                        mTask.lastSyncTimestamp = now
+                        mTask.pendingLocalChanges = false
+                        if (mTask.direction == SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL) {
+                            mTask.direction = SyncDirectionObject.SYNC_BIDIRECTIONAL
+                        }
+                        if (mTask.id > 0) {
+                            mDatabase.updateTask(mTask)
+                        }
+                        RealtimeSyncService.updateStatus(mTask.id, RealtimeSyncService.SyncState.IDLE, now)
+                    } else if (failureReason == FAILURE_REASON.NO_CONNECTION) {
+                        RealtimeSyncService.updateStatus(mTask.id, RealtimeSyncService.SyncState.OFFLINE, mTask.lastSyncTimestamp)
+                    } else if (failureReason != FAILURE_REASON.NO_FAILURE) {
+                        RealtimeSyncService.updateStatus(mTask.id, RealtimeSyncService.SyncState.ERROR, mTask.lastSyncTimestamp)
+                    }
+                }
+            }
             sendUploadFinishedBroadcast(remoteItem.name, mTask.remotePath)
+        } else if (failureReason == FAILURE_REASON.NO_CONNECTION) {
+            RealtimeSyncService.updateStatus(mTask.id, RealtimeSyncService.SyncState.OFFLINE, mTask.lastSyncTimestamp)
         }
     }
 

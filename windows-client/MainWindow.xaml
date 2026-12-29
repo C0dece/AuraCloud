@@ -58,6 +58,9 @@
                     <RadioButton x:Name="NavDownloadsBtn" Content="Загрузки" Checked="OnNavChanged"
                                  GroupName="MainNav" Style="{StaticResource NavTabRadioStyle}"
                                  Tag="M12,3 V15 M7,10 L12,15 L17,10 M4,17 V19 A2,2 0 0 0 6,21 H18 A2,2 0 0 0 20,19 V17" />
+                    <RadioButton x:Name="NavOfflineBtn" Content="Офлайн" Checked="OnNavChanged"
+                                 GroupName="MainNav" Style="{StaticResource NavTabRadioStyle}"
+                                 Tag="M4,17 L10,11 L14,15 L20,9 M20,9 H15 M20,9 V14 M4,20 H20" />
                     <RadioButton x:Name="NavPasswordsBtn" Content="Пароли" Checked="OnNavChanged"
                                  GroupName="MainNav" Style="{StaticResource NavTabRadioStyle}"
                                  Tag="M21,2 L19,4 M11.39,11.61 A5.5,5.5 0 1 1 7.77,7.99 A5.5,5.5 0 0 1 11.39,11.61 Z M11.39,11.61 L15.5,15.72 L18,13.22 L20,15.22 L17.5,17.72 L19,19.22" />
@@ -248,6 +251,89 @@
                         <StackPanel HorizontalAlignment="Center">
                             <TextBlock Text="Очередь пуста" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center" />
                             <TextBlock Text="Правый клик по файлу на диске → «Скачать через AuraCloud»"
+                                       FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"
+                                       TextAlignment="Center" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- PANEL 1B: OFFLINE MIRRORS -->
+                <StackPanel x:Name="PanelOffline" Visibility="Collapsed">
+                    <Grid Margin="0,0,0,16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                            <TextBlock Text="Офлайн-папки" FontSize="19" FontWeight="SemiBold" />
+                            <TextBlock Text="Локальные резервные копии на ПК с автоматической двусторонней синхронизацией" FontSize="12.5"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Button x:Name="OfflineSyncAllBtn" Grid.Column="1" VerticalAlignment="Center"
+                                Style="{StaticResource SecondaryButtonStyle}" Content="Синхр. все" Click="OnOfflineSyncAllClick" />
+                    </Grid>
+
+                    <!-- Add Mirror Pair Card -->
+                    <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,14">
+                        <StackPanel>
+                            <TextBlock Text="Добавить папку для офлайн-доступа" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,10" />
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Название" VerticalAlignment="Center" FontSize="12.5"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                                <TextBox x:Name="OfflineNameBox" Grid.Column="1" Style="{StaticResource InputBoxStyle}" />
+                            </Grid>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Папка на сервере" VerticalAlignment="Center" FontSize="12.5"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                                <TextBox x:Name="OfflineRemotePathBox" Grid.Column="1" Style="{StaticResource InputBoxStyle}" Text="/" />
+                                <Button Grid.Column="2" Style="{StaticResource SecondaryButtonStyle}" Content="С диска…"
+                                        Margin="8,0,0,0" Click="OnOfflinePickRemoteClick" />
+                            </Grid>
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Папка на ПК" VerticalAlignment="Center" FontSize="12.5"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                                <TextBox x:Name="OfflineLocalPathBox" Grid.Column="1" Style="{StaticResource InputBoxStyle}" />
+                                <Button Grid.Column="2" Style="{StaticResource SecondaryButtonStyle}" Content="Выбрать…"
+                                        Margin="8,0,0,0" Click="OnOfflinePickLocalClick" />
+                            </Grid>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <CheckBox x:Name="OfflineRealtimeCheck" Grid.Column="0" Content="Отслеживать изменения автоматически (2 с)"
+                                          IsChecked="True" VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                <Button x:Name="OfflineAddBtn" Grid.Column="1" Style="{StaticResource PrimaryButtonStyle}"
+                                        Content="Добавить папку" Click="OnOfflineAddClick" />
+                            </Grid>
+                            <Border x:Name="OfflineNoticeBanner" Visibility="Collapsed" Margin="0,10,0,0"
+                                    Background="{DynamicResource BgInputBrush}" CornerRadius="8" Padding="10,8">
+                                <TextBlock x:Name="OfflineNoticeText" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Mirror Pairs List -->
+                    <StackPanel x:Name="OfflineListPanel" />
+
+                    <Border x:Name="OfflineEmptyState" Style="{StaticResource SectionCardStyle}" Padding="20,24" Margin="0">
+                        <StackPanel HorizontalAlignment="Center">
+                            <TextBlock Text="Офлайн-папок пока нет" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                            <TextBlock Text="Выберите папку на сервере и папку на ПК — копия всегда будет доступна без интернета"
                                        FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"
                                        TextAlignment="Center" TextWrapping="Wrap" />
                         </StackPanel>

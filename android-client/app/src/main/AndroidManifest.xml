@@ -96,6 +96,10 @@
             android:exported="true"
             android:foregroundServiceType="dataSync" />
         <service
+            android:name=".Services.RealtimeSyncService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <service
             android:name=".Services.RcdService"
             android:foregroundServiceType="dataSync" /> <!-- Used to expose tasks to other apps, no other functionality -->
         <service

@@ -29,6 +29,28 @@ public sealed class ExtraMountBinding
     public bool Enabled { get; set; }
 }
 
+public enum OfflineMirrorState
+{
+    Idle = 0,
+    Syncing = 1,
+    Pending = 2,
+    Offline = 3,
+    Error = 4
+}
+
+public sealed class OfflineMirrorPair
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = string.Empty;
+    public string RemotePath { get; set; } = "/";
+    public string LocalPath { get; set; } = string.Empty;
+    public bool Enabled { get; set; } = true;
+    public bool RealtimeEnabled { get; set; } = true;
+    public bool Initialized { get; set; }
+    public bool PendingLocalChanges { get; set; }
+    public DateTime? LastSyncUtc { get; set; }
+}
+
 public sealed class ServerDiskStat
 {
     public string Root { get; init; } = string.Empty;
@@ -61,6 +83,7 @@ public sealed class AppSettings
     public string Username { get; set; } = string.Empty;
     public string DriveLetter { get; set; } = "Z:";
     public List<ExtraMountBinding> ExtraMounts { get; set; } = new();
+    public List<OfflineMirrorPair> OfflineMirrors { get; set; } = new();
     public bool AutoConnectOnStart { get; set; } = false;
     public bool PreferLan { get; set; } = true;
     public bool IsAuthenticated { get; set; } = false;
