@@ -166,7 +166,8 @@ class AuraSyncFragment : Fragment() {
         root.addView(topRow)
 
         val pathText = TextView(ctx).apply {
-            text = "${task.localPath}\n↔ ${task.remoteId}:${task.remotePath}"
+            val cleanRemote = task.remotePath.trimStart('/')
+            text = "${task.localPath}\n↔ ${task.remoteId}:$cleanRemote"
             setTextColor(onSurfaceVar)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             layoutParams = LinearLayout.LayoutParams(
@@ -240,7 +241,7 @@ class AuraSyncFragment : Fragment() {
         val primaryContainer = MaterialColors.getColor(ctx, com.google.android.material.R.attr.colorPrimaryContainer, 0)
         val onPrimaryContainer = MaterialColors.getColor(ctx, com.google.android.material.R.attr.colorOnPrimaryContainer, 0)
         val syncNowBtn = MaterialButton(ctx).apply {
-            text = "Синхронизировать"
+            text = "Обновить"
             backgroundTintList = android.content.res.ColorStateList.valueOf(primaryContainer)
             setTextColor(onPrimaryContainer)
             elevation = 0f

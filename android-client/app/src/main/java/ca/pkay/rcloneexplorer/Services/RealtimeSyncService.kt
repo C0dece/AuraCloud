@@ -428,7 +428,8 @@ class RealtimeSyncService : Service() {
                 }
 
                 fun executeOnce(dir: Int): Triple<Int, String, Boolean> {
-                    var lastErrLine = ""
+                    var primaryErrLine = ""
+                    var fallbackErrLine = ""
                     var sawResyncHint = false
                     val proc = rclone.sync(
                         remoteItem,
@@ -442,19 +443,30 @@ class RealtimeSyncService : Service() {
                     ) ?: return Triple(-1, "Не удалось запустить rclone", false)
                     BufferedReader(InputStreamReader(proc.errorStream)).use { reader ->
                         reader.forEachLine { line ->
-                            if (line.contains("resync", ignoreCase = true) ||
+                            val isGenericAbort = line.contains("Bisync aborted", ignoreCase = true) ||
+                                line.contains("Must run --resync", ignoreCase = true)
+                            if (isGenericAbort ||
+                                line.contains("resync", ignoreCase = true) ||
                                 line.contains("cannot find prior", ignoreCase = true) ||
-                                line.contains("lock file", ignoreCase = true) ||
-                                line.contains("Bisync aborted", ignoreCase = true)
+                                line.contains("lock file", ignoreCase = true)
                             ) {
                                 sawResyncHint = true
-                                lastErrLine = line
-                            } else if (line.contains("\"level\":\"error\"") || line.contains("CRITICAL")) {
-                                lastErrLine = line
+                            }
+                            if (line.contains("\"level\":\"error\"") || line.contains("CRITICAL") || line.contains("ERROR :")) {
+                                val cleaned = formatErrorMessage(line)
+                                if (cleaned.isNotBlank()) {
+                                    SyncLog.error(applicationContext, title, cleaned)
+                                    if (isGenericAbort) {
+                                        if (fallbackErrLine.isBlank()) fallbackErrLine = cleaned
+                                    } else {
+                                        primaryErrLine = cleaned
+                                    }
+                                }
                             }
                         }
                     }
-                    return Triple(proc.waitFor(), formatErrorMessage(lastErrLine), sawResyncHint)
+                    val bestErr = primaryErrLine.ifBlank { fallbackErrLine }
+                    return Triple(proc.waitFor(), bestErr, sawResyncHint)
                 }
 
                 val first = executeOnce(attemptDirection)
