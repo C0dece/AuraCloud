@@ -26,8 +26,8 @@ import ca.pkay.rcloneexplorer.Items.Trigger
 import ca.pkay.rcloneexplorer.R
 import ca.pkay.rcloneexplorer.Rclone
 import ca.pkay.rcloneexplorer.Services.RcdService
+import ca.pkay.rcloneexplorer.Services.RealtimeSyncService
 import ca.pkay.rcloneexplorer.Services.TriggerService
-import ca.pkay.rcloneexplorer.workmanager.SyncManager
 import java.io.File
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.zxing.integration.android.IntentIntegrator
@@ -499,26 +499,11 @@ object AuraQuickConnectHelper {
             setText(defaultLocal)
             inputType = InputType.TYPE_CLASS_TEXT
         }
-        val intervalLabel = TextView(activity).apply {
-            text = "Автосинхронизация, минут"
-            textSize = 12f
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = (10 * density).toInt() }
-        }
-        val intervalInput = EditText(activity).apply {
-            setText("15")
-            inputType = InputType.TYPE_CLASS_NUMBER
-        }
-
         container.addView(hintText)
         container.addView(remoteLabel)
         container.addView(remotePathInput)
         container.addView(localLabel)
         container.addView(localPathInput)
-        container.addView(intervalLabel)
-        container.addView(intervalInput)
 
         MaterialAlertDialogBuilder(activity, R.style.RoundedCornersDialog)
             .setTitle("Синхронизация для Obsidian")
@@ -526,7 +511,6 @@ object AuraQuickConnectHelper {
             .setPositiveButton("Сохранить и синхронизировать") { _, _ ->
                 val remotePath = remotePathInput.text?.toString().orEmpty().trim().trim('/')
                 val localPath = localPathInput.text?.toString().orEmpty().trim()
-                val intervalMin = intervalInput.text?.toString()?.toIntOrNull()?.coerceAtLeast(5) ?: 15
                 if (remotePath.isBlank() || localPath.isBlank()) {
                     Toasty.warning(activity, "Укажите обе папки", Toast.LENGTH_SHORT, true).show()
                     return@setPositiveButton
@@ -552,6 +536,7 @@ object AuraQuickConnectHelper {
                         existingTask.localPath = localPath
                         existingTask.direction = SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL
                         existingTask.wifionly = false
+                        existingTask.realtimeEnabled = true
                         db.updateTask(existingTask)
                         savedTask = existingTask
                     } else {
@@ -563,41 +548,30 @@ object AuraQuickConnectHelper {
                             this.localPath = localPath
                             direction = SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL
                             wifionly = false
+                            realtimeEnabled = true
                         }
                         savedTask = db.createTask(t)
                     }
 
-                    val triggerTitle = "Автосинхронизация $taskTitle"
-                    val existingTrigger = db.allTrigger.firstOrNull { it.triggerTarget == savedTask.id }
-                    val savedTrigger: Trigger
-                    if (existingTrigger != null) {
-                        existingTrigger.title = triggerTitle
-                        existingTrigger.type = Trigger.TRIGGER_TYPE_INTERVAL
-                        existingTrigger.time = intervalMin
-                        existingTrigger.isEnabled = true
-                        db.updateTrigger(existingTrigger)
-                        savedTrigger = existingTrigger
-                    } else {
-                        val tr = Trigger(Trigger.TRIGGER_ID_DOESNTEXIST).apply {
-                            title = triggerTitle
-                            type = Trigger.TRIGGER_TYPE_INTERVAL
-                            time = intervalMin
-                            triggerTarget = savedTask.id
-                            isEnabled = true
+                    // Remove legacy polling triggers for this task so SyncWorker does not duplicate notifications
+                    val triggerService = TriggerService(activity.applicationContext)
+                    for (oldTrigger in db.allTrigger.filter { it.triggerTarget == savedTask.id }) {
+                        try {
+                            triggerService.cancelTrigger(oldTrigger.id)
+                        } catch (_: Exception) {
                         }
-                        savedTrigger = db.createTrigger(tr)
+                        db.deleteTrigger(oldTrigger.id)
                     }
 
-                    TriggerService(activity.applicationContext).queueSingleTrigger(savedTrigger)
-                    SyncManager(activity.applicationContext).queue(savedTask)
+                    RealtimeSyncService.syncServiceState(activity.applicationContext)
+                    RealtimeSyncService.syncTaskNow(activity.applicationContext, savedTask.id)
 
                     MaterialAlertDialogBuilder(activity, R.style.RoundedCornersDialog)
-                        .setTitle("Синхронизация запущена")
+                        .setTitle("Зеркало Obsidian включено")
                         .setMessage(
                             "Папка на телефоне:\n$localPath\n\n" +
-                            "Откройте её в Obsidian как хранилище.\n" +
-                            "Обмен с сервером идёт каждые $intervalMin мин. " +
-                            "На Huawei разрешите приложению работу в фоне в настройках батареи."
+                            "Откройте её в Obsidian как хранилище. Изменения синхронизируются автоматически " +
+                            "одним тихим фоновым процессом (проверка сервера каждые 10 мин)."
                         )
                         .setPositiveButton("Понятно", null)
                         .show()

@@ -97,4 +97,8 @@
     <style name="BreadcrumbText" parent="">
         <item name="android:textColor">?attr/colorOnPrimary</item>
     </style>
+
+    <style name="AuraBottomNavIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
+        <item name="android:color">?attr/colorPrimaryContainer</item>
+    </style>
 </resources>

@@ -22,8 +22,7 @@ class RecursiveFileObserver(
                 FileObserver.MOVED_FROM or
                 FileObserver.MOVED_TO or
                 FileObserver.DELETE or
-                FileObserver.DELETE_SELF or
-                FileObserver.MODIFY
+                FileObserver.DELETE_SELF
 
         private val OBSIDIAN_WORKSPACE_REGEX = Regex("^\\.obsidian/workspace.*\\.json$", RegexOption.IGNORE_CASE)
 
@@ -35,7 +34,9 @@ class RecursiveFileObserver(
             val fileName = segments.last()
 
             if (segments.any { it.equals(".trash", ignoreCase = true) }) return true
+            if (normalized.startsWith(".obsidian/cache", ignoreCase = true)) return true
             if (fileName.endsWith(".tmp", ignoreCase = true)) return true
+            if (fileName.contains(".conflict", ignoreCase = true)) return true
             if (fileName.startsWith(".") && fileName.endsWith(".swp", ignoreCase = true)) return true
             if (OBSIDIAN_WORKSPACE_REGEX.matches(normalized)) return true
 

@@ -83,7 +83,8 @@ class SyncWorker (private var mContext: Context, workerParams: WorkerParameters)
     private var failureReason = FAILURE_REASON.NO_FAILURE
     private var endNotificationAlreadyPosted = false
     private var silentRun = false
-    private val ongoingNotificationID = Random().nextInt()
+    private var ongoingNotificationID = 4300
+    private var receiverRegistered = false
 
 
     // Task
@@ -93,18 +94,6 @@ class SyncWorker (private var mContext: Context, workerParams: WorkerParameters)
 
 
     override fun doWork(): Result {
-
-        prepareNotifications()
-        registerBroadcastReceivers()
-
-        updateForegroundNotification(mNotificationManager.updateSyncNotification(
-            mTitle,
-            mTitle,
-            ArrayList(),
-            0,
-            ongoingNotificationID
-        ))
-
 
         var ephemeralTask: Task? = null
 
@@ -124,16 +113,34 @@ class SyncWorker (private var mContext: Context, workerParams: WorkerParameters)
             }
         }
 
-        if (ephemeralTask != null) {
-            mTask = ephemeralTask
-            handleTask()
-            postSync()
-        } else {
-            postSync()
+        if (ephemeralTask == null) {
             return Result.failure()
         }
 
-        // Indicate whether the work finished successfully with the Result
+        // Delegate realtime tasks to the single quiet RealtimeSyncService (prevents duplicate notifications & bisync races)
+        if (ephemeralTask.realtimeEnabled && ephemeralTask.id > 0L) {
+            RealtimeSyncService.syncTaskNow(mContext, ephemeralTask.id)
+            return Result.success()
+        }
+
+        ongoingNotificationID = 4300 + (kotlin.math.abs(ephemeralTask.id % 100)).toInt()
+        mTask = ephemeralTask
+
+        prepareNotifications()
+        registerBroadcastReceivers()
+
+        updateForegroundNotification(mNotificationManager.updateSyncNotification(
+            mTask.title.ifBlank { mTitle },
+            mTitle,
+            ArrayList(),
+            0,
+            ongoingNotificationID
+        ))
+
+        handleTask()
+        postSync()
+        unregisterReceiverSafe()
+
         return Result.success()
     }
 
@@ -145,9 +152,18 @@ class SyncWorker (private var mContext: Context, workerParams: WorkerParameters)
         finishWork()
     }
 
+    private fun unregisterReceiverSafe() {
+        if (!receiverRegistered) return
+        receiverRegistered = false
+        try {
+            mContext.unregisterReceiver(connectivityChangeBroadcastReceiver)
+        } catch (_: Exception) {
+        }
+    }
+
     private fun finishWork() {
         sRcloneProcess?.destroy()
-        mContext.unregisterReceiver(connectivityChangeBroadcastReceiver)
+        unregisterReceiverSafe()
         postSync()
     }
 
@@ -258,7 +274,7 @@ class SyncWorker (private var mContext: Context, workerParams: WorkerParameters)
             return
         }
 
-        val notificationId = System.currentTimeMillis().toInt()
+        val notificationId = 4500 + (kotlin.math.abs(mTask.id % 100)).toInt()
 
         var content = mContext.getString(R.string.operation_failed_unknown, mTitle)
         when (failureReason) {
@@ -304,7 +320,10 @@ class SyncWorker (private var mContext: Context, workerParams: WorkerParameters)
     }
 
     private fun showSuccessNotification(notificationId: Int) {
-        //Todo: Show sync-errors in notification. Also see line 169
+        if (statusObject.getTotalTransfers() == 0 && statusObject.getDeletions() == 0) {
+            SyncLog.info(mContext, mContext.getString(R.string.operation_success, mTitle), getString(R.string.operation_success_description_zero))
+            return
+        }
 
         var message = generateSuccessMessage(statusObject)
         mNotificationManager.showSuccessNotificationOrReport(
@@ -450,6 +469,7 @@ class SyncWorker (private var mContext: Context, workerParams: WorkerParameters)
         val intentFilter = IntentFilter()
         intentFilter.addAction(WifiManager.SUPPLICANT_CONNECTION_CHANGE_ACTION)
         mContext.registerReceiver(connectivityChangeBroadcastReceiver, intentFilter)
+        receiverRegistered = true
     }
 
     private val connectivityChangeBroadcastReceiver: BroadcastReceiver =

@@ -37,8 +37,8 @@ import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentTransaction;
 import androidx.preference.PreferenceManager;
 
+import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-import com.google.android.material.navigation.NavigationView;
 
 import org.json.JSONException;
 
@@ -57,11 +57,15 @@ import java.util.UUID;
 
 import ca.pkay.rcloneexplorer.AppShortcutsHelper;
 import ca.pkay.rcloneexplorer.BuildConfig;
+import ca.pkay.rcloneexplorer.Database.DatabaseHandler;
 import ca.pkay.rcloneexplorer.Database.json.Importer;
 import ca.pkay.rcloneexplorer.Database.json.SharedPreferencesBackup;
 import ca.pkay.rcloneexplorer.Dialogs.Dialogs;
 import ca.pkay.rcloneexplorer.Dialogs.InputDialog;
 import ca.pkay.rcloneexplorer.Dialogs.LoadingDialog;
+import ca.pkay.rcloneexplorer.Fragments.AuraHomeFragment;
+import ca.pkay.rcloneexplorer.Fragments.AuraSettingsFragment;
+import ca.pkay.rcloneexplorer.Fragments.AuraSyncFragment;
 import ca.pkay.rcloneexplorer.Fragments.FileExplorerFragment;
 import ca.pkay.rcloneexplorer.Fragments.LogFragment;
 import ca.pkay.rcloneexplorer.Fragments.PermissionFragment;
@@ -69,6 +73,9 @@ import ca.pkay.rcloneexplorer.Fragments.RemotesFragment;
 import ca.pkay.rcloneexplorer.Fragments.TasksFragment;
 import ca.pkay.rcloneexplorer.Fragments.TriggerFragment;
 import ca.pkay.rcloneexplorer.Items.RemoteItem;
+import ca.pkay.rcloneexplorer.Items.SyncDirectionObject;
+import ca.pkay.rcloneexplorer.Items.Task;
+import ca.pkay.rcloneexplorer.Items.Trigger;
 import ca.pkay.rcloneexplorer.R;
 import ca.pkay.rcloneexplorer.Rclone;
 import ca.pkay.rcloneexplorer.RemoteConfig.RemoteConfigHelper;
@@ -87,8 +94,7 @@ import es.dmoral.toasty.Toasty;
 import java9.util.stream.Stream;
 
 public class MainActivity extends AppCompatActivity
-        implements NavigationView.OnNavigationItemSelectedListener,
-        RemotesFragment.OnRemoteClickListener,
+        implements RemotesFragment.OnRemoteClickListener,
         RemotesFragment.AddRemoteToNavDrawer,
         InputDialog.OnPositive {
 
@@ -102,13 +108,11 @@ public class MainActivity extends AppCompatActivity
     private static final int SETTINGS_CODE = 71; // code when coming back from settings
     private static final int WRITE_REQUEST_CODE = 81; // code when exporting config
     private final String FILE_EXPLORER_FRAGMENT_TAG = "ca.pkay.rcexplorer.MAIN_ACTIVITY_FILE_EXPLORER_TAG";
-    private NavigationView navigationView;
-    private DrawerLayout drawer;
+    private BottomNavigationView bottomNav;
     private Rclone rclone;
     private Fragment fragment;
     private Context context;
-    private HashMap<Integer, RemoteItem> drawerPinnedRemoteIds;
-    private int availableDrawerPinnedRemoteId;
+    private int currentTabId = R.id.tab_files;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -122,28 +126,36 @@ public class MainActivity extends AppCompatActivity
         if(!allPermissionsGranted || !completedIntroOnce) {
             startActivity(new Intent(this, OnboardingActivity.class));
             finish();
+            return;
         }
 
 
         context = this;
-        drawerPinnedRemoteIds = new HashMap<>();
-        availableDrawerPinnedRemoteId = 2;
         setContentView(R.layout.activity_main);
         Toolbar toolbar = findViewById(R.id.toolbar);
         setSupportActionBar(toolbar);
         ActionBar actionbar = getSupportActionBar();
         if (actionbar != null) {
-            actionbar.setDisplayHomeAsUpEnabled(true);
-            actionbar.setHomeAsUpIndicator(R.drawable.ic_menu);
+            actionbar.setDisplayHomeAsUpEnabled(false);
         }
 
-        drawer = findViewById(R.id.drawer_layout);
-        navigationView = findViewById(R.id.nav_view);
-        navigationView.setNavigationItemSelectedListener(this);
+        bottomNav = findViewById(R.id.bottom_nav);
+        bottomNav.setOnItemSelectedListener(item -> {
+            int id = item.getItemId();
+            if (id == R.id.tab_files || id == R.id.tab_sync || id == R.id.tab_settings) {
+                showTabFragment(id);
+                return true;
+            }
+            return false;
+        });
 
         rclone = new Rclone(this);
+        migrateLegacyObsidianTasks();
 
-        findViewById(R.id.locked_config_btn).setOnClickListener(v -> askForConfigPassword());
+        View lockedBtn = findViewById(R.id.locked_config_btn);
+        if (lockedBtn != null) {
+            lockedBtn.setOnClickListener(v -> askForConfigPassword());
+        }
 
         Intent intent = getIntent();
         Bundle bundle = intent.getExtras();
@@ -159,7 +171,7 @@ public class MainActivity extends AppCompatActivity
                 AppShortcutsHelper.populateAppShortcuts(this, rclone.getRemotes());
             }
 
-            startRemotesFragment();
+            selectTab(R.id.tab_files);
 
             SharedPreferences.Editor editor = sharedPreferences.edit();
             editor.putInt(getString(R.string.pref_key_version_code), currentVersionCode);
@@ -168,13 +180,12 @@ public class MainActivity extends AppCompatActivity
         } else if (rclone.isConfigEncrypted()) {
             askForConfigPassword();
         } else if (savedInstanceState != null) {
-            fragment = getSupportFragmentManager().findFragmentByTag(FILE_EXPLORER_FRAGMENT_TAG);
-            if (fragment instanceof FileExplorerFragment) {
-                FragmentTransaction transaction = getSupportFragmentManager().beginTransaction();
-                transaction.replace(R.id.flFragment, fragment, FILE_EXPLORER_FRAGMENT_TAG);
-                transaction.commit();
+            Fragment existing = getSupportFragmentManager().findFragmentByTag(FILE_EXPLORER_FRAGMENT_TAG);
+            if (existing instanceof FileExplorerFragment) {
+                fragment = existing;
+                setSubscreenChrome(true);
             } else {
-                startRemotesFragment();
+                selectTab(R.id.tab_files);
             }
         } else if (bundle != null && bundle.containsKey(AppShortcutsHelper.APP_SHORTCUT_REMOTE_NAME)) {
             String remoteName = bundle.getString(AppShortcutsHelper.APP_SHORTCUT_REMOTE_NAME);
@@ -187,39 +198,20 @@ public class MainActivity extends AppCompatActivity
                 finish();
             }
         } else {
-            startRemotesFragment();
+            selectTab(R.id.tab_files);
         }
 
-        if(MAIN_ACTIVITY_START_LOG.equals(intent.getAction())){
-            startLogFragment();
+        if (MAIN_ACTIVITY_START_LOG.equals(intent.getAction())) {
+            openLogsScreen();
         }
-
-        //todo: Migrate import and export out of the main activity
-        if(MAIN_ACTIVITY_START_IMPORT.equals(intent.getAction())){
+        if (MAIN_ACTIVITY_START_IMPORT.equals(intent.getAction())) {
             startConfigImportFlow();
         }
-
-        //todo: Migrate import and export out of the main activity
-        if(MAIN_ACTIVITY_START_EXPORT.equals(intent.getAction())){
+        if (MAIN_ACTIVITY_START_EXPORT.equals(intent.getAction())) {
             startConfigExportFlow();
         }
 
-        findViewById(R.id.navAbout).setOnClickListener(v -> {
-            Intent aboutIntent = new Intent(this, AboutActivity.class);
-            startActivity(aboutIntent);
-        });
-
-        findViewById(R.id.navSettings).setOnClickListener(v -> {
-            Intent settingsIntent = new Intent(this, SettingsActivity.class);
-            tryStartActivityForResult(this, settingsIntent, SETTINGS_CODE);
-        });
-
-        pinRemotesToDrawer();
-        updatePermissionFragmentVisibility();
-        TriggerService triggerService = new TriggerService(context);
-        triggerService.queueTrigger();
         RealtimeSyncService.syncServiceState(context);
-
         (new UpdateChecker(this)).schedule();
         AuraQuickConnectHelper.handleDeepLink(this, intent);
     }
@@ -234,11 +226,9 @@ public class MainActivity extends AppCompatActivity
     @Override
     protected void onResume() {
         super.onResume();
-        updatePermissionFragmentVisibility();
         RealtimeSyncService.requestPullAll(context);
-        if(MAIN_ACTIVITY_START_LOG.equals(getIntent().getAction())){
-            startLogFragment();
-            navigationView.setCheckedItem(R.id.nav_logs);
+        if (MAIN_ACTIVITY_START_LOG.equals(getIntent().getAction())) {
+            openLogsScreen();
         }
     }
 
@@ -255,16 +245,101 @@ public class MainActivity extends AppCompatActivity
 
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
-        if (item.getItemId() == android.R.id.home && !(fragment instanceof FileExplorerFragment)) {
-            drawer.openDrawer(GravityCompat.START);
+        if (item.getItemId() == android.R.id.home && (fragment instanceof FileExplorerFragment || fragment instanceof LogFragment)) {
+            onBackPressed();
             return true;
-        } else {
-            return super.onOptionsItemSelected(item);
         }
+        return super.onOptionsItemSelected(item);
     }
 
     public void openNavigationDrawer() {
-        drawer.openDrawer(GravityCompat.START);
+        // Drawer removed in AuraCloud 3-tab UI; keep method for legacy fragment compatibility
+    }
+
+    public void selectTab(int tabId) {
+        currentTabId = tabId;
+        if (bottomNav != null && bottomNav.getSelectedItemId() != tabId) {
+            bottomNav.setSelectedItemId(tabId);
+        } else {
+            showTabFragment(tabId);
+        }
+    }
+
+    private void showTabFragment(int tabId) {
+        currentTabId = tabId;
+        hideSearchChrome();
+        setSubscreenChrome(false);
+        if (tabId == R.id.tab_sync) {
+            startFragment(new AuraSyncFragment());
+        } else if (tabId == R.id.tab_settings) {
+            startFragment(new AuraSettingsFragment());
+        } else {
+            startFragment(new AuraHomeFragment());
+        }
+    }
+
+    public void openRemoteExplorer(RemoteItem remote) {
+        startRemote(remote, true);
+    }
+
+    public void openLogsScreen() {
+        hideSearchChrome();
+        setSubscreenChrome(true);
+        startFragment(LogFragment.newInstance());
+        ActionBar actionbar = getSupportActionBar();
+        if (actionbar != null) {
+            actionbar.setTitle("Журнал синхронизации");
+        }
+    }
+
+    private void hideSearchChrome() {
+        View searchButton = findViewById(R.id.searchButton);
+        if (searchButton != null) searchButton.setVisibility(View.GONE);
+        View searchBar = findViewById(R.id.search_bar);
+        if (searchBar != null) searchBar.setVisibility(View.GONE);
+    }
+
+    private void setSubscreenChrome(boolean isSubscreen) {
+        ActionBar actionbar = getSupportActionBar();
+        if (actionbar != null) {
+            actionbar.setDisplayHomeAsUpEnabled(isSubscreen);
+            if (isSubscreen) {
+                actionbar.setHomeAsUpIndicator(R.drawable.ic_arrow_back);
+            }
+        }
+        View breadcrumb = findViewById(R.id.breadcrumb_view);
+        if (breadcrumb != null) {
+            breadcrumb.setVisibility(isSubscreen && fragment instanceof FileExplorerFragment ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private void migrateLegacyObsidianTasks() {
+        try {
+            DatabaseHandler db = new DatabaseHandler(context.getApplicationContext());
+            TriggerService triggerService = new TriggerService(context.getApplicationContext());
+            for (Task task : db.getAllTasks()) {
+                boolean isBidirectional = task.getDirection() == SyncDirectionObject.SYNC_BIDIRECTIONAL
+                        || task.getDirection() == SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL;
+                boolean looksLikeObsidian = task.getTitle() != null && task.getTitle().toLowerCase().contains("obsidian");
+                if (isBidirectional && looksLikeObsidian && !task.getRealtimeEnabled()) {
+                    task.setRealtimeEnabled(true);
+                    db.updateTask(task);
+                }
+                if (task.getRealtimeEnabled()) {
+                    for (Trigger old : db.getAllTrigger()) {
+                        if (old.getTriggerTarget() == task.getId()) {
+                            try {
+                                triggerService.cancelTrigger(old.getId());
+                            } catch (Exception ignored) {
+                            }
+                            db.deleteTrigger(old.getId());
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            FLog.e(TAG, "Legacy Obsidian migration failed", e);
+        }
     }
 
     @Override
@@ -333,89 +408,24 @@ public class MainActivity extends AppCompatActivity
 
     @Override
     public void onBackPressed() {
-        DrawerLayout drawer = findViewById(R.id.drawer_layout);
-        boolean superOnBackPressed = true;
+        hideSearchChrome();
 
-        // Always hide search icon when fragments go back
-        View searchButton = this.findViewById(R.id.searchButton);
-        searchButton.setVisibility(View.GONE);
-        View searchBar = this.findViewById(R.id.search_bar);
-        if (searchBar != null) {
-            searchBar.setVisibility(View.GONE);
-        }
-
-        if (drawer.isDrawerOpen(GravityCompat.START)) {
-            drawer.closeDrawer(GravityCompat.START);
-        } else if (fragment != null) {
-            if(fragment instanceof FileExplorerFragment){
-                if (((FileExplorerFragment) fragment).onBackButtonPressed()) {
-                    return;
-                } else {
-                    fragment = null;
-                }
-            } else if(fragment instanceof TasksFragment){
-                startRemotesFragment();
-                superOnBackPressed=false;
-            } else if(fragment instanceof TriggerFragment){
-                startRemotesFragment();
-                superOnBackPressed=false;
+        if (fragment instanceof FileExplorerFragment) {
+            if (((FileExplorerFragment) fragment).onBackButtonPressed()) {
+                return;
             }
+            selectTab(R.id.tab_files);
+            return;
         }
-        if(superOnBackPressed){
-            super.onBackPressed();
+        if (fragment instanceof LogFragment) {
+            selectTab(R.id.tab_settings);
+            return;
         }
-    }
-
-    @Override
-    public boolean onNavigationItemSelected(@NonNull MenuItem item) {
-        // Handle navigation view item clicks here.
-
-        // Always hide search icon when fragments go back
-        View searchButton = this.findViewById(R.id.searchButton);
-        searchButton.setVisibility(View.GONE);
-        View searchBar = this.findViewById(R.id.search_bar);
-        if (searchBar != null) {
-            searchBar.setVisibility(View.GONE);
+        if (fragment instanceof AuraSyncFragment || fragment instanceof AuraSettingsFragment) {
+            selectTab(R.id.tab_files);
+            return;
         }
-
-        int id = item.getItemId();
-        if (id == R.id.nav_qr_connect) {
-            AuraQuickConnectHelper.startQrScanner(this);
-            DrawerLayout d = findViewById(R.id.drawer_layout);
-            d.closeDrawer(GravityCompat.START);
-            return true;
-        }
-        if (id == R.id.nav_updates) {
-            AuraUpdateService.showCheckDialog(this);
-            DrawerLayout d = findViewById(R.id.drawer_layout);
-            d.closeDrawer(GravityCompat.START);
-            return true;
-        }
-        navigationView.setCheckedItem(id);
-        if (drawerPinnedRemoteIds.containsKey(id)) {
-            startPinnedRemote(drawerPinnedRemoteIds.get(id));
-            return true;
-        }
-
-        // set the last used fragment on each call.
-        switch (id) {
-            case R.id.nav_remotes:
-            case R.id.nav_tasks:
-            case R.id.nav_trigger:
-            case R.id.nav_logs:
-            case R.id.nav_permissions:
-                SharedPreferencesUtil.Companion.setLastOpenFragment(this, id);
-                break;
-            case R.id.nav_import:
-            case R.id.nav_export:
-                SharedPreferencesUtil.Companion.setLastOpenFragment(this, R.id.nav_remotes);
-                break;
-        }
-        startFragmentById(id);
-
-        DrawerLayout drawer = findViewById(R.id.drawer_layout);
-        drawer.closeDrawer(GravityCompat.START);
-        return true;
+        super.onBackPressed();
     }
 
     private void startFragmentById(int id){
@@ -487,47 +497,11 @@ public class MainActivity extends AppCompatActivity
     }
 
     private void pinRemotesToDrawer() {
-        Menu menu = navigationView.getMenu();
-        MenuItem existingMenu = menu.findItem(1);
-        if (existingMenu != null) {
-            return;
-        }
-
-        SubMenu subMenu = menu.addSubMenu(R.id.drawer_pinned_header, 1, Menu.NONE, R.string.nav_drawer_pinned_header);
-
-        List<RemoteItem> remoteItems = rclone.getRemotes();
-        Collections.sort(remoteItems);
-        SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(context);
-        Set<String> renamedRemotes = sharedPreferences.getStringSet(getString(R.string.pref_key_renamed_remotes), new HashSet<>());
-        for(RemoteItem item : remoteItems) {
-            if(renamedRemotes.contains(item.getName())) {
-                String displayName = sharedPreferences.getString(
-                        getString(R.string.pref_key_renamed_remote_prefix, item.getName()), item.getName());
-                item.setDisplayName(displayName);
-            }
-        }
-        for (RemoteItem remoteItem : remoteItems) {
-            if (remoteItem.isDrawerPinned()) {
-                MenuItem menuItem = subMenu.add(R.id.nav_pinned, availableDrawerPinnedRemoteId, Menu.NONE, remoteItem.getDisplayName());
-                drawerPinnedRemoteIds.put(availableDrawerPinnedRemoteId, remoteItem);
-                availableDrawerPinnedRemoteId++;
-                menuItem.setIcon(remoteItem.getRemoteIcon());
-            }
-        }
+        // No-op in 3-tab UI
     }
 
     public void startRemotesFragment() {
-        fragment = RemotesFragment.newInstance();
-        FragmentManager fragmentManager = getSupportFragmentManager();
-
-        for (int i = 0; i < fragmentManager.getBackStackEntryCount(); i++) {
-            fragmentManager.popBackStack();
-        }
-
-        if (!isFinishing()) {
-            fragmentManager.beginTransaction().replace(R.id.flFragment, fragment).commitAllowingStateLoss();
-        }
-        navigationView.setCheckedItem(R.id.nav_remotes);
+        selectTab(R.id.tab_files);
     }
 
     private void warnUserAboutOverwritingConfiguration() {
@@ -613,13 +587,7 @@ public class MainActivity extends AppCompatActivity
     }
 
     private void updatePermissionFragmentVisibility() {
-        Menu navMenu = navigationView.getMenu();
-        if((new PermissionManager(this).hasAllPermissions())) {
-            navMenu.findItem(R.id.nav_permissions).setVisible(false);
-        } else {
-            navMenu.findItem(R.id.nav_permissions).setVisible(true);
-        }
-
+        // No-op in 3-tab UI
     }
 
     @Override
@@ -629,6 +597,7 @@ public class MainActivity extends AppCompatActivity
 
     private void startRemote(RemoteItem remote, boolean addToBackStack) {
         fragment = FileExplorerFragment.newInstance(remote);
+        setSubscreenChrome(true);
         FragmentTransaction transaction = getSupportFragmentManager().beginTransaction();
         transaction.replace(R.id.flFragment, fragment, FILE_EXPLORER_FRAGMENT_TAG);
         if (addToBackStack) {
@@ -637,54 +606,16 @@ public class MainActivity extends AppCompatActivity
         transaction.commit();
 
         AppShortcutsHelper.reportAppShortcutUsage(this, remote.getName());
-        //navigationView.getMenu().getItem(0).setChecked(false);
-    }
-
-    private void startPinnedRemote(RemoteItem remoteItem) {
-        if (fragment != null && fragment instanceof FileExplorerFragment) {
-            FragmentManager fragmentManager = getSupportFragmentManager();
-
-            // this is the case when remote gets started from a shortcut
-            // therefore back should exit the app, and not go into remotes screen
-            if (fragmentManager.getBackStackEntryCount() == 0) {
-                startRemote(remoteItem, false);
-            } else {
-                for (int i = 0; i < fragmentManager.getBackStackEntryCount(); i++) {
-                    fragmentManager.popBackStack();
-                }
-
-                startRemote(remoteItem, true);
-            }
-        } else {
-            startRemote(remoteItem, true);
-        }
-
-        DrawerLayout drawer = findViewById(R.id.drawer_layout);
-        drawer.closeDrawer(GravityCompat.START);
     }
 
     @Override
     public void addRemoteToNavDrawer() {
-        Menu menu = navigationView.getMenu();
-
-        // remove all items and add them again so that it's in alpha order
-        menu.removeItem(1);
-        drawerPinnedRemoteIds.clear();
-        availableDrawerPinnedRemoteId = 1;
-
-        pinRemotesToDrawer();
+        // No-op in 3-tab UI
     }
 
     @Override
     public void removeRemoteFromNavDrawer() {
-        Menu menu = navigationView.getMenu();
-
-        // remove all items and add them again so that it's in alpha order
-        menu.removeItem(1);
-        drawerPinnedRemoteIds.clear();
-        availableDrawerPinnedRemoteId = 1;
-
-        pinRemotesToDrawer();
+        // No-op in 3-tab UI
     }
 
     @SuppressLint("StaticFieldLeak")
