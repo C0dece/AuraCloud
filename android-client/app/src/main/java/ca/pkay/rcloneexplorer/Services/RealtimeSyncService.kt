@@ -85,7 +85,26 @@ class RealtimeSyncService : Service() {
         const val ACTION_START_OR_RELOAD = "org.auracloud.app.ACTION_REALTIME_START_OR_RELOAD"
         const val ACTION_PULL_ALL = "org.auracloud.app.ACTION_REALTIME_PULL_ALL"
         const val ACTION_SYNC_NOW = "org.auracloud.app.ACTION_REALTIME_SYNC_NOW"
+        const val ACTION_RESYNC_NOW = "org.auracloud.app.ACTION_REALTIME_RESYNC_NOW"
         const val EXTRA_TASK_ID = "task_id"
+
+        private val ANSI_REGEX = Regex("\\u001B\\[[0-9;]*[A-Za-z]")
+
+        @JvmStatic
+        fun formatErrorMessage(raw: String): String {
+            if (raw.isBlank()) return ""
+            val extracted = try {
+                val obj = org.json.JSONObject(raw)
+                obj.optString("msg", raw)
+            } catch (_: Exception) {
+                raw
+            }
+            return extracted
+                .replace(ANSI_REGEX, "")
+                .replace("\\u001b", "", ignoreCase = true)
+                .trim()
+                .take(220)
+        }
 
         private val taskMutexes = ConcurrentHashMap<Long, Mutex>()
         private val taskStatuses = ConcurrentHashMap<Long, TaskStatus>()
@@ -175,6 +194,20 @@ class RealtimeSyncService : Service() {
                 FLog.e(TAG, "Failed to trigger sync now: ${e.message}")
             }
         }
+
+        @JvmStatic
+        fun resyncTaskNow(context: Context, taskId: Long) {
+            val appCtx = context.applicationContext
+            val intent = Intent(appCtx, RealtimeSyncService::class.java).apply {
+                action = ACTION_RESYNC_NOW
+                putExtra(EXTRA_TASK_ID, taskId)
+            }
+            try {
+                ContextCompat.startForegroundService(appCtx, intent)
+            } catch (e: Exception) {
+                FLog.e(TAG, "Failed to trigger resync now: ${e.message}")
+            }
+        }
     }
 
     override fun onCreate() {
@@ -201,6 +234,21 @@ class RealtimeSyncService : Service() {
                     serviceScope.launch {
                         reloadWatchers()
                         lastErrorAt.remove(taskId)
+                        runSync(taskId, isPull = true, force = true)
+                    }
+                }
+            }
+            ACTION_RESYNC_NOW -> {
+                val taskId = intent.getLongExtra(EXTRA_TASK_ID, -1L)
+                if (taskId > 0L) {
+                    serviceScope.launch {
+                        reloadWatchers()
+                        lastErrorAt.remove(taskId)
+                        val task = withDb { it.getTask(taskId) }
+                        if (task != null) {
+                            task.direction = SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL
+                            withDb { it.updateTask(task) }
+                        }
                         runSync(taskId, isPull = true, force = true)
                     }
                 }
@@ -379,8 +427,9 @@ class RealtimeSyncService : Service() {
                     attemptDirection = SyncDirectionObject.SYNC_BIDIRECTIONAL
                 }
 
-                fun executeOnce(dir: Int): Pair<Int, String> {
+                fun executeOnce(dir: Int): Triple<Int, String, Boolean> {
                     var lastErrLine = ""
+                    var sawResyncHint = false
                     val proc = rclone.sync(
                         remoteItem,
                         task.localPath,
@@ -390,28 +439,30 @@ class RealtimeSyncService : Service() {
                         taskFilterList,
                         task.deleteExcluded,
                         true
-                    ) ?: return Pair(-1, "Не удалось запустить rclone")
+                    ) ?: return Triple(-1, "Не удалось запустить rclone", false)
                     BufferedReader(InputStreamReader(proc.errorStream)).use { reader ->
                         reader.forEachLine { line ->
-                            if (line.contains("\"level\":\"error\"") || line.contains("CRITICAL") || line.contains("resync", ignoreCase = true)) {
+                            if (line.contains("resync", ignoreCase = true) ||
+                                line.contains("cannot find prior", ignoreCase = true) ||
+                                line.contains("lock file", ignoreCase = true) ||
+                                line.contains("Bisync aborted", ignoreCase = true)
+                            ) {
+                                sawResyncHint = true
+                                lastErrLine = line
+                            } else if (line.contains("\"level\":\"error\"") || line.contains("CRITICAL")) {
                                 lastErrLine = line
                             }
                         }
                     }
-                    return Pair(proc.waitFor(), lastErrLine)
+                    return Triple(proc.waitFor(), formatErrorMessage(lastErrLine), sawResyncHint)
                 }
 
                 val first = executeOnce(attemptDirection)
                 exitCode = first.first
                 errorText = first.second
 
-                // Auto-recover bisync once if listings are missing or corrupted
-                val needsResync = exitCode != 0 &&
-                    attemptDirection != SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL &&
-                    (errorText.contains("resync", ignoreCase = true) ||
-                        errorText.contains("cannot find prior", ignoreCase = true) ||
-                        errorText.contains("lock file", ignoreCase = true))
-                if (needsResync) {
+                // Auto-recover bisync once by clearing stale workdir files and running --resync
+                if (exitCode != 0 && attemptDirection != SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL && first.third) {
                     SyncLog.info(applicationContext, title, "Автоматическое восстановление зеркала (--resync)")
                     val retry = executeOnce(SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL)
                     exitCode = retry.first
@@ -441,9 +492,9 @@ class RealtimeSyncService : Service() {
                 updateStatus(taskId, SyncState.OFFLINE, task.lastSyncTimestamp)
             } else {
                 lastErrorAt[taskId] = System.currentTimeMillis()
-                val shortErr = errorText.take(140)
+                val shortErr = formatErrorMessage(errorText).ifBlank { "exitCode=$exitCode" }
                 updateStatus(taskId, SyncState.ERROR, task.lastSyncTimestamp, shortErr)
-                SyncLog.error(applicationContext, title, shortErr.ifBlank { "exitCode=$exitCode" })
+                SyncLog.error(applicationContext, title, shortErr)
             }
 
             val count = withDb { db -> db.allTasks.count { it.realtimeEnabled } }

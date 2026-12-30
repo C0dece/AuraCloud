@@ -83,7 +83,7 @@ class AuraHomeFragment : Fragment() {
     fun refreshState() {
         val ctx = context ?: return
         val rclone = Rclone(ctx.applicationContext)
-        val remotes = rclone.remotes
+        val remotes = rclone.remotes.filter { !it.isRemoteType(RemoteItem.LOCAL) }
         if (remotes.isEmpty()) {
             emptyState.visibility = View.VISIBLE
             connectedState.visibility = View.GONE

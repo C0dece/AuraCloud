@@ -751,26 +751,33 @@ public class Rclone {
             directionParameter.addAll(defaultParameter);
             command = createCommandWithOptions(directionParameter);
         } else if (syncDirection == SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL || syncDirection == SyncDirectionObject.SYNC_BIDIRECTIONAL) {
-            String pairKey = remoteSection + "|" + localPath;
+            String normalizedRemotePath = remotePath.replaceFirst("^/+", "");
+            String cleanRemoteSection = (remotePath.compareTo("//" + remoteName) == 0)
+                    ? remoteName + ":" + localRemotePath
+                    : remoteName + ":" + localRemotePath + normalizedRemotePath;
+            String pairKey = cleanRemoteSection + "|" + localPath;
             String workKey = Integer.toHexString(pairKey.hashCode());
             File bisyncWorkDir = new File(new File(context.getFilesDir(), "bisync_workdir"), "p_" + workKey);
             if (!bisyncWorkDir.exists()) {
                 bisyncWorkDir.mkdirs();
             }
             boolean hasListings = false;
+            boolean forceResync = (syncDirection == SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL);
             File[] workFiles = bisyncWorkDir.listFiles();
             if (workFiles != null) {
                 long now = System.currentTimeMillis();
                 for (File f : workFiles) {
                     String name = f.getName();
-                    if (name.endsWith(".lck") && (now - f.lastModified() > 5 * 60 * 1000L || syncDirection == SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL)) {
+                    if (forceResync) {
+                        f.delete();
+                    } else if (name.endsWith(".lck") && (now - f.lastModified() > 5 * 60 * 1000L)) {
                         f.delete();
                     } else if (name.endsWith(".lst")) {
                         hasListings = true;
                     }
                 }
             }
-            Collections.addAll(directionParameter, "bisync", localPath, remoteSection,
+            Collections.addAll(directionParameter, "bisync", localPath, cleanRemoteSection,
                     "--workdir", bisyncWorkDir.getAbsolutePath(),
                     "--create-empty-src-dirs",
                     "--conflict-resolve", "newer",
@@ -782,7 +789,7 @@ public class Rclone {
                     "--timeout", "60s",
                     "--low-level-retries", "5",
                     "--retries", "3");
-            if (syncDirection == SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL || !hasListings) {
+            if (forceResync || !hasListings) {
                 directionParameter.add("--resync");
             }
             directionParameter.addAll(defaultParameter);

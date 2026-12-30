@@ -141,7 +141,7 @@ class AuraSettingsFragment : Fragment() {
     private fun confirmDisconnect() {
         val ctx = context ?: return
         val rclone = Rclone(ctx.applicationContext)
-        val remotes = rclone.remotes
+        val remotes = rclone.remotes.filter { !it.isRemoteType(ca.pkay.rcloneexplorer.Items.RemoteItem.LOCAL) }
         if (remotes.isEmpty()) {
             Toasty.info(ctx, "Подключённых серверов нет", Toast.LENGTH_SHORT, true).show()
             return

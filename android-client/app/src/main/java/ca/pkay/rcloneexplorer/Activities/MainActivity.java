@@ -575,15 +575,7 @@ public class MainActivity extends AppCompatActivity
     }
 
     public void requestPermissions() {
-        boolean refreshLocalAliases = PreferenceManager.getDefaultSharedPreferences(context)
-                .getBoolean(getString(R.string.pref_key_refresh_local_aliases), true);
-        if (refreshLocalAliases) {
-            FLog.d(TAG, "Reloading local path aliases");
-            RefreshLocalAliases refresh = new RefreshLocalAliases();
-            if (refresh.isRequired()) {
-                refresh.execute();
-            }
-        }
+        // Auto-creating local UUID storage aliases (legacy Round Sync) disabled in AuraCloud UI
     }
 
     private void updatePermissionFragmentVisibility() {

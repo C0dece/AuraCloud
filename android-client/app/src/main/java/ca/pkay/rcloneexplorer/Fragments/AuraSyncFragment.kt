@@ -201,13 +201,18 @@ class AuraSyncFragment : Fragment() {
                     setTextColor(onSurfaceVar)
                 }
                 st.state == RealtimeSyncService.SyncState.ERROR -> {
-                    text = "Ошибка: ${st.message.ifBlank { "нажмите для подробностей" }}"
+                    val cleanErr = RealtimeSyncService.formatErrorMessage(st.message)
+                    text = "Ошибка: ${cleanErr.ifBlank { "нажмите для подробностей" }}"
                     setTextColor(errorColor)
                     setOnClickListener {
                         MaterialAlertDialogBuilder(ctx, R.style.RoundedCornersDialog)
                             .setTitle("Ошибка синхронизации")
-                            .setMessage(st.message.ifBlank { "Не удалось выполнить rclone bisync. Откройте «Журнал синхронизации» в настройках." })
-                            .setPositiveButton("Закрыть", null)
+                            .setMessage(cleanErr.ifBlank { "Не удалось выполнить rclone bisync. Откройте «Журнал синхронизации» в настройках." })
+                            .setPositiveButton("Пересоздать зеркало") { _, _ ->
+                                RealtimeSyncService.resyncTaskNow(ctx.applicationContext, task.id)
+                                Toasty.info(ctx, "Запущено восстановление зеркала (--resync)", Toast.LENGTH_SHORT, true).show()
+                            }
+                            .setNegativeButton("Закрыть", null)
                             .show()
                     }
                 }
@@ -236,9 +241,12 @@ class AuraSyncFragment : Fragment() {
         val onPrimaryContainer = MaterialColors.getColor(ctx, com.google.android.material.R.attr.colorOnPrimaryContainer, 0)
         val syncNowBtn = MaterialButton(ctx).apply {
             text = "Синхронизировать"
-            setBackgroundColor(primaryContainer)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(primaryContainer)
             setTextColor(onPrimaryContainer)
             elevation = 0f
+            stateListAnimator = null
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             insetTop = 0
             insetBottom = 0
@@ -308,7 +316,7 @@ class AuraSyncFragment : Fragment() {
     private fun showAddOrEditDialog(existing: Task?) {
         val ctx = requireContext()
         val rclone = Rclone(ctx.applicationContext)
-        val remotes = rclone.remotes
+        val remotes = rclone.remotes.filter { !it.isRemoteType(ca.pkay.rcloneexplorer.Items.RemoteItem.LOCAL) }
         if (remotes.isEmpty()) {
             Toasty.warning(ctx, "Сначала подключите сервер AuraCloud на вкладке «Файлы»", Toast.LENGTH_SHORT, true).show()
             return
