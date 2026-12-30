@@ -185,12 +185,12 @@ public class Rclone {
         // ref: https://github.com/rclone/rclone/issues/2446
         environmentValues.add("RCLONE_LOCAL_NO_SET_MODTIME=true");
 
-        // High-throughput SFTP and transfer tuning
-        environmentValues.add("RCLONE_SFTP_CHUNK_SIZE=128k");
-        environmentValues.add("RCLONE_SFTP_CONCURRENCY=64");
+        // Stable SFTP and transfer tuning for mobile networks/VPN and SFTPGo
+        environmentValues.add("RCLONE_SFTP_CHUNK_SIZE=32k");
+        environmentValues.add("RCLONE_SFTP_CONCURRENCY=16");
         environmentValues.add("RCLONE_SFTP_DISABLE_HASHCHECK=true");
         environmentValues.add("RCLONE_SFTP_CIPHERS=aes128-gcm@openssh.com aes256-gcm@openssh.com chacha20-poly1305@openssh.com aes128-ctr");
-        environmentValues.add("RCLONE_BUFFER_SIZE=32M");
+        environmentValues.add("RCLONE_BUFFER_SIZE=8M");
 
         // Allow the caller to overwrite any option for special cases
         Iterator<String> envVarIter = environmentValues.iterator();
@@ -704,7 +704,12 @@ public class Rclone {
             localDir.mkdirs();
         }
 
-        ArrayList<String> defaultParameter = new ArrayList<>(Arrays.asList("--transfers", "6", "--checkers", "8", "--stats=1s", "--stats-log-level", "NOTICE", "--use-json-log"));
+        boolean isBisync = (syncDirection == SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL
+                || syncDirection == SyncDirectionObject.SYNC_BIDIRECTIONAL);
+        ArrayList<String> defaultParameter = new ArrayList<>(Arrays.asList(
+                "--transfers", isBisync ? "2" : "6",
+                "--checkers", isBisync ? "4" : "8",
+                "--stats=1s", "--stats-log-level", "NOTICE", "--use-json-log"));
         ArrayList<String> directionParameter = new ArrayList<>();
 
         if(useMD5Sum){
@@ -798,7 +803,9 @@ public class Rclone {
             return null;
         }
 
-        String[] env = getRcloneEnv();
+        String[] env = isBisync
+                ? getRcloneEnv("RCLONE_SFTP_CHUNK_SIZE=32k", "RCLONE_SFTP_CONCURRENCY=4", "RCLONE_BUFFER_SIZE=4M")
+                : getRcloneEnv();
         try {
             return getRuntimeProcess(command, env);
         } catch (IOException e) {
